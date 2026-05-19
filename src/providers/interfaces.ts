@@ -1,0 +1,43 @@
+import type {
+  AppState,
+  Campaign,
+  CampaignSuggestion,
+  GlobalRule,
+  Opportunity,
+  SearchResult,
+  ThreadSnapshot,
+} from "../types";
+import type { RewriteDraftContext } from "../lib/replyPrompt";
+
+export interface LLMProvider {
+  id: string;
+  suggestCampaign(input: string, campaign?: Campaign): Promise<CampaignSuggestion>;
+  enhancePrompt(input: string, campaign: Campaign): Promise<string>;
+  generateSearchQueries(input: string, campaign: Campaign): Promise<string[]>;
+  scoreOpportunity(
+    opportunity: SearchResult,
+    campaign: Campaign,
+    globalRules: GlobalRule[],
+  ): Promise<Pick<Opportunity, "summary" | "matchReason" | "fitScore" | "riskScore" | "riskLabel" | "suggestedAction">>;
+  draftReply(thread: ThreadSnapshot, campaign: Campaign, rules: GlobalRule[]): Promise<string>;
+  rewriteDraft(draft: string, instruction: string, context?: RewriteDraftContext): Promise<string>;
+}
+
+export interface SearchProvider {
+  id: string;
+  search(query: string, campaign?: Campaign): Promise<SearchResult[]>;
+  normalizeResults(results: SearchResult[]): SearchResult[];
+  getDebugSnapshot?(): unknown;
+}
+
+export interface BrowserProvider {
+  openUrl(url: string): Promise<void>;
+  copyDraftToClipboard(text: string): Promise<void>;
+}
+
+export interface StorageProvider {
+  loadState(): Promise<AppState>;
+  saveState(state: AppState): Promise<void>;
+  exportState(state: AppState): Promise<string>;
+  importState(json: string): Promise<AppState>;
+}
