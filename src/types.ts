@@ -48,6 +48,44 @@ export type CampaignFreshnessWindow = "day" | "week" | "month" | "quarter" | "ye
 export type OldThreadBehavior = "hide" | "lower_fit_score" | "mark_risk_high" | "allow_warn";
 export type SearchSort = "relevance" | "latest" | "activity";
 export type CampaignIconSource = "upload" | "favicon";
+export type ViewKey = "search" | "campaigns" | "drafts" | "settings";
+export type SettingsSectionKey = "general" | "providers" | "search" | "appearance" | "rules" | "history" | "data";
+export type ResultSort = "best_fit" | "newest" | "lowest_risk" | "most_active";
+export type ResultRiskFilter = "all" | Opportunity["riskLabel"];
+export type ResultStatusFilter = "all" | OpportunityStatus;
+export type DraftMode = "helpful" | "softer" | "no_link" | "short" | "expert";
+export type CampaignFormTab = "overview" | "search" | "filters" | "reply" | "danger";
+export type CampaignCreateStep = "brief" | "basics" | "search" | "filters" | "reply";
+export type SearchSuggestionKind = "core" | "fresh" | "source";
+export type AppCommand =
+  | {
+      id: string;
+      type: "campaign";
+      label: string;
+      description: string;
+      campaignId: string;
+    }
+  | {
+      id: string;
+      type: "search";
+      label: string;
+      description: string;
+      campaignId: string;
+      runId: string;
+    }
+  | {
+      id: string;
+      type: "view";
+      label: string;
+      description: string;
+      view: ViewKey;
+    }
+  | {
+      id: string;
+      type: "new-campaign";
+      label: string;
+      description: string;
+    };
 
 export interface CampaignSourceTarget {
   id: string;
@@ -81,9 +119,19 @@ export interface Campaign {
   noLinkFallbackPreference: string;
   targetCommunities: string[];
   campaignCooldowns: string;
+  searchSuggestions: SearchSuggestion[];
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SearchSuggestion {
+  id: string;
+  query: string;
+  reason: string;
+  source?: SearchSource;
+  kind: SearchSuggestionKind;
+  createdAt: string;
 }
 
 export interface CampaignSuggestion {
@@ -105,6 +153,7 @@ export interface CampaignSuggestion {
   noLinkFallbackPreference?: string;
   targetCommunities?: string[];
   campaignCooldowns?: string;
+  searchSuggestions?: SearchSuggestion[];
 }
 
 export interface GlobalRule {
@@ -134,6 +183,7 @@ export interface CampaignRule {
 
 export interface SearchRun {
   id: string;
+  savedSearchId?: string;
   campaignId: string;
   originalPrompt: string;
   enhancedPrompt: string;
@@ -289,4 +339,24 @@ export interface PipelineProgressEvent {
   traceInput?: unknown;
   traceOutput?: unknown;
   traceMeta?: unknown;
+}
+
+export interface SearchProgressStep {
+  stage: PipelineProgressStage;
+  label: string;
+  status: PipelineProgressStatus;
+  detail: string;
+}
+
+export interface SearchTraceItem {
+  id: string;
+  stage: PipelineProgressStage;
+  label: string;
+  status: PipelineProgressStatus;
+  detail: string;
+  title: string;
+  elapsedMs: number;
+  input?: unknown;
+  output?: unknown;
+  meta?: unknown;
 }

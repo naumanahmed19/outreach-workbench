@@ -19,32 +19,23 @@ import {
   ArrowUpDown,
   BarChart3,
   Bot,
-  Bug,
   Check,
   ChevronDown,
   ChevronRight,
-  CircleHelp,
   Clipboard,
-  Database,
   ExternalLink,
   FileText,
-  History,
   Link2Off,
   Loader2,
   MessageSquareText,
   Maximize2,
   Minus,
-  MoreHorizontal,
-  PanelLeft,
-  Palette,
   Pencil,
   Plus,
   RefreshCcw,
   Search,
   SendHorizontal,
-  ServerCog,
   Settings2,
-  ShieldCheck,
   SkipForward,
   SlidersHorizontal,
   Trash2,
@@ -63,7 +54,6 @@ import {
 } from "./components/ui/alert-dialog";
 import { Input } from "./components/ui/input";
 import { Textarea } from "./components/ui/textarea";
-import { Select } from "./components/ui/select";
 import {
   Command,
   CommandEmpty,
@@ -71,33 +61,29 @@ import {
   CommandItem,
   CommandList,
 } from "./components/ui/command";
+import { AppSidebar } from "./components/layout/app-sidebar";
+import { BreadcrumbHeader } from "./components/layout/breadcrumb-header";
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuGroup,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuTrigger,
-} from "./components/ui/context-menu";
-import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuTrigger } from "./components/ui/menu";
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupLabel,
-  SidebarHeader,
   SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
   SidebarProvider,
 } from "./components/ui/sidebar";
 import { Switch } from "./components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 import { createTooltipHandle, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
-import { SectionSidebar } from "./components/layout/section-sidebar";
 import { CampaignIconAvatar, CampaignIconField } from "./components/campaign/campaign-icon";
+import { WorkbenchComposer } from "./components/composer/workbench-composer";
+import {
+  DotMetric,
+  DraftErrorBadge,
+  DraftingBadge,
+  RiskDotMetric,
+  riskLabelDescription,
+  statusDotClass,
+} from "./components/opportunities/opportunity-badges";
+import { SourceIcon } from "./components/opportunities/source-icon";
+import { ThreadDetail } from "./components/opportunities/thread-detail";
+import { CampaignSearchComposer } from "./components/search/campaign-search-composer";
+import { SearchOverviewPanel } from "./components/search/search-overview-panel";
 import {
   SettingsInput,
   SettingsPanel,
@@ -106,13 +92,36 @@ import {
   SettingsSelect,
   SettingsToggle,
 } from "./components/settings/settings-form";
+import {
+  campaignCreateSteps,
+  campaignFormTabs,
+  campaignFreshnessOptions,
+  fallbackCodexModelOptions,
+  oldThreadBehaviorOptions,
+  providerOptions,
+  ruleActions,
+  ruleSeverities,
+  ruleTypes,
+  searchDateRangeOptions,
+  searchProviderOptions,
+  searchResultLimitOptions,
+  searchSortOptions,
+  searchSourceOptions,
+  settingsSections,
+  sourceTargetAiInstructions,
+  sourceTargetFieldMeta,
+} from "./data/appOptions";
+import { draftModeInstruction } from "./data/draftModes";
 import { createBlankRule, createEmptyCampaign, defaultAppState } from "./data/defaults";
+import { defaultSearchSteps, shouldRetireRunningTrace } from "./data/searchTrace";
 import { useDebouncedEffect } from "./hooks/useDebouncedEffect";
 import { runAgentPipeline } from "./lib/agentPipeline";
 import { mergeCampaignSuggestion, sanitizeCampaignSuggestion } from "./lib/campaignSuggestions";
 import { normalizeDiscussionUrl } from "./lib/discussionUrls";
 import { draftReplyPrompt, rewriteDraftPrompt } from "./lib/replyPrompt";
 import { evaluateGlobalRules } from "./lib/rules";
+import { groupSearchRunsBySavedSearch, searchRunLabel as formatSearchRunLabel, searchRunSavedSearchId, type SavedSearchGroup } from "./lib/searchRuns";
+import { mergeSearchSuggestions, sanitizeSearchSuggestions } from "./lib/searchSuggestions";
 import {
   legacyCommunitiesFromSourceTargets,
   replaceSourceTargets,
@@ -123,7 +132,8 @@ import {
   sourceTargetsForSource,
   targetsFromLines,
 } from "./lib/sourceTargets";
-import { cn, createId, formatLines, nowIso, parseLines, riskTone, scoreLabel } from "./lib/utils";
+import { cn, createId, formatLines, nowIso, parseLines, scoreLabel, uniqueStrings } from "./lib/utils";
+import { campaignBriefWithWebsiteContext, readWebsiteContextFromBrief, type WebsiteContext } from "./lib/websiteContext";
 import { DesktopBrowserProvider } from "./providers/browserProvider";
 import { createLLMProvider, createSearchProvider } from "./providers/providerFactory";
 import { requestJson } from "./providers/httpClient";
@@ -131,201 +141,38 @@ import { createStorageProvider } from "./storage";
 import type {
   AppSettings,
   AppState,
+  AppCommand,
   Campaign,
   CampaignFreshnessWindow,
+  CampaignCreateStep,
+  CampaignFormTab,
   CampaignSourceTarget,
   Draft,
+  DraftMode,
   GlobalRule,
   HistoryItem,
   OldThreadBehavior,
   Opportunity,
   OpportunityStatus,
+  ResultRiskFilter,
+  ResultSort,
+  ResultStatusFilter,
   PipelineProgressEvent,
-  PipelineProgressStage,
-  PipelineProgressStatus,
   ProviderKind,
   RuleAction,
   RuleSeverity,
   RuleType,
+  SearchProgressStep,
   SearchRun,
   SearchDateRange,
+  SearchTraceItem,
   SearchResult,
   SearchProviderKind,
   SearchSource,
   SearchSort,
+  SettingsSectionKey,
+  ViewKey,
 } from "./types";
-
-type ViewKey = "search" | "campaigns" | "drafts" | "settings";
-type SettingsSectionKey = "general" | "providers" | "search" | "appearance" | "rules" | "history" | "data";
-type ResultSort = "best_fit" | "newest" | "lowest_risk" | "most_active";
-type ResultRiskFilter = "all" | Opportunity["riskLabel"];
-type ResultStatusFilter = "all" | OpportunityStatus;
-type DraftMode = "helpful" | "softer" | "no_link" | "short" | "expert";
-type CampaignFormTab = "overview" | "search" | "filters" | "reply" | "danger";
-type CampaignCreateStep = "brief" | "basics" | "search" | "filters" | "reply";
-type AppCommand =
-  | {
-      id: string;
-      type: "campaign";
-      label: string;
-      description: string;
-      campaignId: string;
-    }
-  | {
-      id: string;
-      type: "search";
-      label: string;
-      description: string;
-      campaignId: string;
-      runId: string;
-    }
-  | {
-      id: string;
-      type: "view";
-      label: string;
-      description: string;
-      view: ViewKey;
-    }
-  | {
-      id: string;
-      type: "new-campaign";
-      label: string;
-      description: string;
-    };
-interface SearchProgressStep {
-  stage: PipelineProgressStage;
-  label: string;
-  status: PipelineProgressStatus;
-  detail: string;
-}
-
-interface SearchTraceItem {
-  id: string;
-  stage: PipelineProgressStage;
-  label: string;
-  status: PipelineProgressStatus;
-  detail: string;
-  title: string;
-  elapsedMs: number;
-  input?: unknown;
-  output?: unknown;
-  meta?: unknown;
-}
-
-const defaultSearchSteps: SearchProgressStep[] = [
-  { stage: "enhance_prompt", label: "Brief", status: "pending", detail: "Waiting" },
-  { stage: "generate_queries", label: "Plan", status: "pending", detail: "Waiting" },
-  { stage: "search_sources", label: "Search", status: "pending", detail: "Waiting" },
-  { stage: "deduplicate_results", label: "Dedupe", status: "pending", detail: "Waiting" },
-  { stage: "score_results", label: "Score", status: "pending", detail: "Waiting" },
-  { stage: "store_results", label: "Save", status: "pending", detail: "Waiting" },
-];
-
-const draftModeOptions: Array<{ mode: DraftMode; label: string; instruction?: string }> = [
-  { mode: "helpful", label: "Helpful" },
-  { mode: "softer", label: "Softer", instruction: "Rewrite softer and less promotional" },
-  { mode: "no_link", label: "No link", instruction: "Create a no-link version" },
-  { mode: "short", label: "Short", instruction: "Make this shorter and more direct" },
-  { mode: "expert", label: "Expert", instruction: "Make this more specific and expert, without sounding promotional" },
-];
-
-function draftModeLabel(mode: DraftMode) {
-  return draftModeOptions.find((option) => option.mode === mode)?.label || mode;
-}
-
-function draftModeInstruction(mode: DraftMode) {
-  return draftModeOptions.find((option) => option.mode === mode)?.instruction;
-}
-
-function DraftingBadge() {
-  return (
-    <Badge tone="warning" className="gap-1">
-      <Loader2 className="h-3 w-3 animate-spin" />
-      Drafting
-    </Badge>
-  );
-}
-
-function DraftErrorBadge({ message }: { message: string }) {
-  return (
-    <Badge tone="destructive" className="gap-1" title={message}>
-      <AlertTriangle className="h-3 w-3" />
-      Draft failed
-    </Badge>
-  );
-}
-
-function DotMetric({
-  label,
-  dotClassName,
-}: {
-  label: ReactNode;
-  dotClassName: string;
-}) {
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-      <span className={cn("h-1.5 w-1.5 rounded-full", dotClassName)} />
-      <span>{label}</span>
-    </span>
-  );
-}
-
-function RedditLogoIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
-      <circle cx="12" cy="12" r="11" fill="currentColor" />
-      <path
-        fill="#fff"
-        d="M17.8 10.1c.3-.2.6-.3 1-.3 1 0 1.8.8 1.8 1.8 0 .7-.5 1.4-1.1 1.7v.5c0 2.8-3.4 5.1-7.5 5.1s-7.5-2.3-7.5-5.1v-.5c-.7-.3-1.1-1-1.1-1.7 0-1 .8-1.8 1.8-1.8.4 0 .7.1 1 .3 1.4-.9 3.1-1.4 5.1-1.5l1.1-3.4 3 .7c.2-.4.6-.7 1.1-.7.6 0 1.1.5 1.1 1.1s-.5 1.1-1.1 1.1c-.5 0-1-.4-1.1-.9l-2.2-.5-.8 2.6c1.7.1 3.3.6 4.6 1.5Z"
-      />
-      <circle cx="9.1" cy="13.3" r="0.9" fill="currentColor" />
-      <circle cx="14.9" cy="13.3" r="0.9" fill="currentColor" />
-      <path
-        d="M9.2 15.7c.7.6 1.6.9 2.8.9s2.1-.3 2.8-.9"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.15"
-      />
-    </svg>
-  );
-}
-
-function HackerNewsLogoIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
-      <rect x="2" y="2" width="20" height="20" rx="4" fill="currentColor" />
-      <path d="M7.2 6h2.4l2.4 4.5L14.4 6h2.4l-3.7 6.5V18h-2.2v-5.5L7.2 6Z" fill="#fff" />
-    </svg>
-  );
-}
-
-function StackOverflowLogoIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
-      <path d="M5 15.5h2v3h10v-3h2v5H5v-5Z" fill="currentColor" />
-      <path d="M8 17h8v1.5H8V17Zm.3-3.2 7.8 1.6-.3 1.4L8 15.2l.3-1.4Zm1.2-3 7.2 3.3-.6 1.3-7.2-3.3.6-1.3Zm2-2.7 6 5-.9 1.1-6-5 .9-1.1Zm3-2.2 4.4 6.5-1.2.8-4.4-6.5 1.2-.8Z" fill="currentColor" />
-    </svg>
-  );
-}
-
-function SourceIcon({ source, compact = false }: { source: string; compact?: boolean }) {
-  const meta = sourceIconMeta(source);
-  const Icon = meta.icon;
-  return (
-    <span
-      aria-label={source}
-      title={source}
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-md ring-1",
-        compact ? "h-4 w-4" : "h-5 w-5",
-        meta.className,
-      )}
-    >
-      <Icon className={compact ? meta.compactIconClassName : meta.iconClassName} />
-    </span>
-  );
-}
 
 function providerRunPayload(settings: AppSettings, prompt: string) {
   const model = settings.provider === "codex"
@@ -343,155 +190,7 @@ function providerRunPayload(settings: AppSettings, prompt: string) {
   };
 }
 
-const campaignFormTabs: Array<{ id: CampaignFormTab; label: string; icon: typeof Search }> = [
-  { id: "overview", label: "Overview", icon: FileText },
-  { id: "search", label: "Search", icon: Search },
-  { id: "filters", label: "Filters", icon: SlidersHorizontal },
-  { id: "reply", label: "Reply", icon: MessageSquareText },
-  { id: "danger", label: "Danger zone", icon: Trash2 },
-];
-const campaignFormTabDescriptions: Record<CampaignFormTab, string> = {
-  overview: "Campaign identity, audience, and topics.",
-  search: "Sources, target communities, and freshness.",
-  filters: "Fit signals, exclusions, and link rules.",
-  reply: "Tone, no-link fallback, and cooldowns.",
-  danger: "Permanent campaign actions.",
-};
-const campaignCreateSteps: Array<{ id: CampaignCreateStep; label: string; icon: typeof Search }> = [
-  { id: "brief", label: "Brief", icon: Bot },
-  { id: "basics", label: "Basics", icon: FileText },
-  { id: "search", label: "Search", icon: Search },
-  { id: "filters", label: "Filters", icon: SlidersHorizontal },
-  { id: "reply", label: "Reply", icon: MessageSquareText },
-];
-
-const views: Array<{ key: ViewKey; label: string; icon: typeof Search }> = [
-  { key: "campaigns", label: "Campaigns", icon: FileText },
-  { key: "drafts", label: "Draft Queue", icon: Archive },
-];
-
-const settingsSections: Array<{ key: SettingsSectionKey; label: string; description: string; icon: typeof Search }> = [
-  { key: "general", label: "General", description: "Local behavior and database.", icon: SlidersHorizontal },
-  { key: "providers", label: "Providers", description: "LLM provider and model setup.", icon: ServerCog },
-  { key: "search", label: "Search", description: "Search provider, range, and scoring.", icon: Search },
-  { key: "appearance", label: "Appearance", description: "Theme preferences.", icon: Palette },
-  { key: "rules", label: "Global Rules", description: "Safety, cooldown, and outreach guardrails.", icon: ShieldCheck },
-  { key: "history", label: "History", description: "Campaign activity and manual posting record.", icon: History },
-  { key: "data", label: "Import/export", description: "Move local app JSON in or out.", icon: Database },
-];
-
-const ruleTypes: RuleType[] = [
-  "hard_stop",
-  "cooldown",
-  "blocked_community",
-  "blocked_topic",
-  "banned_phrase",
-  "duplicate_check",
-  "link_limit",
-  "tone_rule",
-  "safety_warning",
-  "no_link_preference",
-];
-
-const ruleSeverities: RuleSeverity[] = ["info", "warning", "block"];
-const ruleActions: RuleAction[] = [
-  "skip_thread",
-  "require_no_link",
-  "lower_fit_score",
-  "mark_risk_high",
-  "require_manual_review",
-  "block_draft",
-  "show_warning",
-];
-
-const providerOptions: ProviderKind[] = [
-  "codex",
-  "opencode",
-  "ollama",
-  "lmstudio",
-  "openai_compatible",
-];
-const fallbackCodexModelOptions = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.2"];
-
-const searchProviderOptions: SearchProviderKind[] = [
-  "agent_search",
-  "api_search",
-];
-const searchSourceOptions: Array<{ id: SearchSource; label: string }> = [
-  { id: "reddit", label: "Reddit" },
-  { id: "hacker_news", label: "Hacker News" },
-  { id: "stackoverflow", label: "Stack Overflow" },
-  { id: "facebook_groups", label: "Facebook Groups" },
-  { id: "custom_web", label: "Custom Web" },
-];
-const sourceTargetFieldMeta: Record<SearchSource, { label: string; hint: string; placeholder: string }> = {
-  reddit: {
-    label: "Reddit targets",
-    hint: "Subreddits, one per line.",
-    placeholder: "r/UKJobs\nr/NursingUK\nr/personalfinance",
-  },
-  hacker_news: {
-    label: "Hacker News targets",
-    hint: "Keywords, modes, or community hints.",
-    placeholder: "Ask HN\nShow HN\nstartup founders",
-  },
-  stackoverflow: {
-    label: "Stack Overflow targets",
-    hint: "Tags or technical topics, one per line.",
-    placeholder: "salary\nfreelancing\npython",
-  },
-  facebook_groups: {
-    label: "Facebook Group targets",
-    hint: "Group names or URLs. These are manual/public-search targets only.",
-    placeholder: "UK Nurses Jobs and Pay | https://www.facebook.com/groups/example\nNHS Nurses UK",
-  },
-  custom_web: {
-    label: "Custom web targets",
-    hint: "Forum domains, community URLs, or public search URLs.",
-    placeholder: "https://community.example.com\nhttps://forum.example.com/search?q=salary",
-  },
-};
-const sourceTargetAiInstructions: Record<SearchSource, string> = {
-  reddit:
-    "Suggest relevant subreddits only, formatted as r/Subreddit. Prefer active communities where people ask for help or recommendations.",
-  hacker_news:
-    "Suggest Hacker News target modes or keyword clusters, such as Ask HN, Show HN, or concise founder/developer search topics.",
-  stackoverflow:
-    "Suggest Stack Overflow tags or precise technical topics only. Keep them short and tag-like.",
-  facebook_groups:
-    "Suggest Facebook Group names or public group URLs when known. Do not suggest scraping, login automation, posting automation, or private-data access.",
-  custom_web:
-    "Suggest public forum/community domains or URLs where real discussion threads can be found. Prefer communities with public thread pages.",
-};
-const searchDateRangeOptions: Array<{ id: SearchDateRange; label: string; description: string }> = [
-  { id: "day", label: "24h", description: "Newest discussions from the last day" },
-  { id: "week", label: "7d", description: "Recent discussions from the last week" },
-  { id: "month", label: "30d", description: "Recent discussions from the last month" },
-  { id: "year", label: "1y", description: "Recent enough, but less sparse" },
-  { id: "all", label: "All time", description: "Do not filter by date" },
-];
-const campaignFreshnessOptions: Array<{ id: CampaignFreshnessWindow; label: string; description: string }> = [
-  { id: "day", label: "Last 24h", description: "Only very fresh threads" },
-  { id: "week", label: "Last 7d", description: "Best for active or fast-moving topics" },
-  { id: "month", label: "Last 30d", description: "Recent discussions with enough volume" },
-  { id: "quarter", label: "Last 90d", description: "Good default for outreach opportunities" },
-  { id: "year", label: "Last year", description: "Allow slower evergreen topics" },
-  { id: "all", label: "Any time", description: "Use for timeless reference threads" },
-];
-const oldThreadBehaviorOptions: Array<{ id: OldThreadBehavior; label: string; description: string }> = [
-  { id: "hide", label: "Hide old threads", description: "Remove results older than the freshness window" },
-  { id: "lower_fit_score", label: "Lower fit score", description: "Keep them visible, but rank them lower" },
-  { id: "mark_risk_high", label: "Mark high risk", description: "Keep them visible with a stronger review warning" },
-  { id: "allow_warn", label: "Allow with warning", description: "Keep them visible and explain the age" },
-];
-const searchSortOptions: Array<{ id: SearchSort; label: string; description: string }> = [
-  { id: "relevance", label: "Best match", description: "Prioritize closest match to the prompt" },
-  { id: "latest", label: "Latest", description: "Prioritize newer threads" },
-  { id: "activity", label: "Active", description: "Prioritize threads with comments or answers" },
-];
-const searchResultLimitOptions = [10, 18, 25, 50];
 const browserProvider = new DesktopBrowserProvider();
-const sidebarSearchRunPageSize = 5;
 const newSearchRunPrefix = "__new_search__";
 const cliProviderDefaultTimeoutMs = 180000;
 const cliProviderMinimumTimeoutMs = 120000;
@@ -524,110 +223,6 @@ function statusLabel(status: string) {
   return status.replace(/_/g, " ");
 }
 
-function sourceIconMeta(source: string) {
-  const normalized = source.toLowerCase();
-  if (normalized.includes("reddit")) {
-    return {
-      icon: RedditLogoIcon,
-      className: "bg-transparent text-[#ff4500] ring-transparent",
-      iconClassName: "h-5 w-5",
-      compactIconClassName: "h-4 w-4",
-    };
-  }
-  if (normalized.includes("hacker")) {
-    return {
-      icon: HackerNewsLogoIcon,
-      className: "bg-transparent text-[#ff6600] ring-transparent",
-      iconClassName: "h-5 w-5",
-      compactIconClassName: "h-4 w-4",
-    };
-  }
-  if (normalized.includes("stack")) {
-    return {
-      icon: StackOverflowLogoIcon,
-      className: "bg-orange-50 text-orange-600 ring-orange-200",
-      iconClassName: "h-3.5 w-3.5",
-      compactIconClassName: "h-3 w-3",
-    };
-  }
-  return {
-    icon: Search,
-    className: "bg-slate-100 text-slate-600 ring-slate-200",
-    iconClassName: "h-3.5 w-3.5",
-    compactIconClassName: "h-3 w-3",
-  };
-}
-
-function riskDotClass(label: Opportunity["riskLabel"]) {
-  if (label === "low") return "bg-emerald-500";
-  if (label === "medium") return "bg-amber-500";
-  return "bg-red-500";
-}
-
-function statusDotClass(status: OpportunityStatus) {
-  if (status === "approved" || status === "manual_posted") return "bg-emerald-500";
-  if (status === "copied" || status === "opened" || status === "reviewed") return "bg-blue-500";
-  if (status === "drafted") return "bg-violet-500";
-  if (status === "skipped") return "bg-amber-500";
-  if (status === "archived") return "bg-slate-400";
-  return "bg-muted-foreground/50";
-}
-
-function progressTone(status: PipelineProgressStatus) {
-  if (status === "complete") return "success";
-  if (status === "warning") return "warning";
-  if (status === "error") return "destructive";
-  return "muted";
-}
-
-function formatElapsed(ms: number) {
-  if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)}s`;
-}
-
-function formatTraceValue(value: unknown) {
-  if (typeof value === "string") return value;
-  return JSON.stringify(value, null, 2);
-}
-
-function traceJsonValue(value: unknown) {
-  if (value instanceof Error) {
-    return {
-      name: value.name,
-      message: value.message,
-      stack: value.stack,
-    };
-  }
-  return value;
-}
-
-function formatPipelineLogs(trace: SearchTraceItem[], isRunning: boolean) {
-  const elapsedMs = trace.at(-1)?.elapsedMs || 0;
-  return JSON.stringify(
-    {
-      copiedAt: new Date().toISOString(),
-      isRunning,
-      elapsedMs,
-      elapsedLabel: formatElapsed(elapsedMs),
-      eventCount: trace.length,
-      events: trace.map((item) => ({
-        id: item.id,
-        stage: item.stage,
-        label: item.label,
-        status: item.status,
-        detail: item.detail,
-        title: item.title,
-        elapsedMs: item.elapsedMs,
-        input: traceJsonValue(item.input),
-        output: traceJsonValue(item.output),
-        meta: traceJsonValue(item.meta),
-      })),
-    },
-    null,
-    2,
-  );
-}
-
 async function copyTextWithFallback(text: string) {
   try {
     await browserProvider.copyDraftToClipboard(text);
@@ -651,21 +246,6 @@ function waitForBrowserPaint() {
   return new Promise<void>((resolve) => {
     window.requestAnimationFrame(() => window.setTimeout(resolve, 0));
   });
-}
-
-function traceStageLabel(stage: PipelineProgressStage) {
-  return defaultSearchSteps.find((step) => step.stage === stage)?.label || stage;
-}
-
-function shouldRetireRunningTrace(status: PipelineProgressStatus) {
-  return status === "complete" || status === "warning" || status === "error";
-}
-
-function ProgressStatusIcon({ status }: { status: PipelineProgressStatus }) {
-  if (status === "complete") return <Check className="h-3.5 w-3.5 text-emerald-600" />;
-  if (status === "warning" || status === "error") return <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />;
-  if (status === "running") return <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />;
-  return <CircleHelp className="h-3.5 w-3.5 text-muted-foreground" />;
 }
 
 function opportunityActivityValue(activityLabel: string) {
@@ -744,14 +324,6 @@ function mergeSourceTargets(
     return target.label.trim();
   });
   return replaceSourceTargets(existingTargets, source, merged);
-}
-
-function searchRunLabel(run: Pick<SearchRun, "originalPrompt" | "createdAt">) {
-  const date = new Date(run.createdAt);
-  const dateLabel = Number.isNaN(date.getTime())
-    ? ""
-    : date.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  return `${run.originalPrompt}${dateLabel ? ` · ${dateLabel}` : ""}`;
 }
 
 function createNewSearchDraftId(campaignId: string) {
@@ -833,6 +405,20 @@ function errorMessage(error: unknown, fallback = "Provider failed") {
     if (typeof message === "string") return message;
   }
   return fallback;
+}
+
+function applyWebsiteContextToCampaign(campaign: Campaign, context?: WebsiteContext): Campaign {
+  if (!context?.url) return campaign;
+  return {
+    ...campaign,
+    websiteUrl: context.url,
+    allowedLinks: uniqueStrings([...campaign.allowedLinks, context.url]),
+  };
+}
+
+function websiteContextStatusSuffix(context?: WebsiteContext) {
+  if (!context) return "";
+  return context.fetchIssue ? " using the URL and brief" : " with website context";
 }
 
 function draftProviderErrorMessage(error: unknown, settings: AppSettings) {
@@ -957,9 +543,28 @@ function sanitizeSettings(settings: AppSettings, codexModels = fallbackCodexMode
 }
 
 function sanitizeAppState(state: AppState, codexModels = fallbackCodexModelOptions): AppState {
+  const savedSearchIdsByLegacyKey = new Map<string, string>();
+  const sortedSearchRuns = [...state.searchRuns].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const run of sortedSearchRuns) {
+    if (run.savedSearchId) continue;
+    const legacyKey = `${run.campaignId}:${run.originalPrompt.trim().toLowerCase()}`;
+    if (!savedSearchIdsByLegacyKey.has(legacyKey)) savedSearchIdsByLegacyKey.set(legacyKey, run.id);
+  }
+
   return {
     ...state,
+    campaigns: state.campaigns.map((campaign) => ({
+      ...campaign,
+      searchSuggestions: sanitizeSearchSuggestions(campaign.searchSuggestions || []),
+    })),
     settings: sanitizeSettings(state.settings, codexModels),
+    searchRuns: state.searchRuns.map((run) => {
+      const legacyKey = `${run.campaignId}:${run.originalPrompt.trim().toLowerCase()}`;
+      return {
+        ...run,
+        savedSearchId: run.savedSearchId || savedSearchIdsByLegacyKey.get(legacyKey) || run.id,
+      };
+    }),
     llmRuns: state.llmRuns.filter(
       (run) => isProviderKind(run.provider) && run.operation !== "scoreOpportunityFallback",
     ),
@@ -1809,7 +1414,7 @@ function AppTitleCommandBox({
                 <CommandInput
                   ref={inputRef}
                   aria-label="Search commands"
-                  placeholder="Search campaigns, runs, settings..."
+                  placeholder="Search campaigns, saved searches, settings..."
                   className="h-12 min-w-0 flex-1 px-0 text-sm"
                   onKeyDown={(event) => {
                     if (event.key === "Escape") setOpen(false);
@@ -1899,50 +1504,6 @@ function AppTitleBar({
   );
 }
 
-function SiteHeader({
-  title,
-  description,
-  crumbIcon,
-  action,
-  sidebarCollapsed,
-  onToggleSidebar,
-}: {
-  title: string;
-  description?: string;
-  crumbIcon?: ReactNode;
-  action?: ReactNode;
-  sidebarCollapsed: boolean;
-  onToggleSidebar: () => void;
-}) {
-  return (
-    <header className="sticky top-0 z-20 flex h-[var(--header-height)] shrink-0 items-center gap-2 rounded-tl-xl border-b bg-white/95 px-4 backdrop-blur">
-      <Button
-        variant="ghost"
-        size="icon"
-        className="-ml-1 h-8 w-8"
-        title={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
-        onClick={onToggleSidebar}
-      >
-        <PanelLeft className="h-4 w-4" />
-      </Button>
-      <div className="h-4 w-px bg-border" />
-      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-        {crumbIcon ? <span className="shrink-0">{crumbIcon}</span> : null}
-        <h1 className="max-w-[240px] truncate text-sm font-medium">{title}</h1>
-        {description ? (
-          <>
-            <ChevronRight className="hidden h-4 w-4 shrink-0 text-muted-foreground md:block" />
-            <span className="hidden min-w-0 max-w-[420px] truncate text-sm text-muted-foreground md:inline">
-              {description}
-            </span>
-          </>
-        ) : null}
-      </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
-    </header>
-  );
-}
-
 function ResultsFilterMenu({
   sourceOptions,
   sourceFilter,
@@ -2021,20 +1582,41 @@ function ResultsFilterMenu({
                   Risk
                 </div>
                 <div className="grid grid-cols-2 gap-1">
-                  {riskOptions.map((risk) => (
-                    <button
-                      key={risk}
-                      type="button"
-                      onClick={() => onRiskFilter(risk)}
-                      className={cn(
-                        "flex h-8 items-center justify-between rounded-sm px-2 text-left text-xs transition hover:bg-muted",
-                        riskFilter === risk && "bg-muted text-foreground",
-                      )}
-                    >
-                      <span>{resultRiskFilterLabel(risk)}</span>
-                      {riskFilter === risk ? <Check className="h-3.5 w-3.5" /> : null}
-                    </button>
-                  ))}
+                  {riskOptions.map((risk) =>
+                    risk === "all" ? (
+                      <button
+                        key={risk}
+                        type="button"
+                        onClick={() => onRiskFilter(risk)}
+                        className={cn(
+                          "flex h-8 items-center justify-between rounded-sm px-2 text-left text-xs transition hover:bg-muted",
+                          riskFilter === risk && "bg-muted text-foreground",
+                        )}
+                      >
+                        <span>{resultRiskFilterLabel(risk)}</span>
+                        {riskFilter === risk ? <Check className="h-3.5 w-3.5" /> : null}
+                      </button>
+                    ) : (
+                      <TooltipProvider key={risk} delay={250}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            type="button"
+                            onClick={() => onRiskFilter(risk)}
+                            className={cn(
+                              "flex h-8 items-center justify-between rounded-sm px-2 text-left text-xs transition hover:bg-muted",
+                              riskFilter === risk && "bg-muted text-foreground",
+                            )}
+                          >
+                            <span>{resultRiskFilterLabel(risk)}</span>
+                            {riskFilter === risk ? <Check className="h-3.5 w-3.5" /> : null}
+                          </TooltipTrigger>
+                          <TooltipContent side="right" align="center">
+                            {riskLabelDescription(risk)}
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    ),
+                  )}
                 </div>
               </div>
 
@@ -2132,501 +1714,6 @@ function ResultsSortMenu({
   );
 }
 
-function MetricPill({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="bg-transparent px-3 py-2">
-      <div className="text-[11px] font-medium uppercase tracking-normal text-muted-foreground">{label}</div>
-      <div className="mt-1 text-sm font-semibold">{value}</div>
-    </div>
-  );
-}
-
-function SettingsSidebar({
-  activeSection,
-  onSectionChange,
-  onBack,
-  variant,
-}: {
-  activeSection: SettingsSectionKey;
-  onSectionChange: (section: SettingsSectionKey) => void;
-  onBack: () => void;
-  variant?: "inset";
-}) {
-  return (
-    <SectionSidebar
-      title="Settings"
-      description="Configure Outreach Workbench"
-      items={settingsSections}
-      activeKey={activeSection}
-      onKeyChange={onSectionChange}
-      onBack={onBack}
-      variant={variant}
-    />
-  );
-}
-
-function CampaignSettingsSidebar({
-  campaign,
-  activeSection,
-  onSectionChange,
-  onBack,
-  variant,
-}: {
-  campaign?: Campaign;
-  activeSection: CampaignFormTab;
-  onSectionChange: (section: CampaignFormTab) => void;
-  onBack: () => void;
-  variant?: "inset";
-}) {
-  return (
-    <SectionSidebar
-      title="Campaign setup"
-      description={campaign?.name || "Configure campaign"}
-      items={campaignFormTabs.map((tab) => ({ key: tab.id, label: tab.label, icon: tab.icon }))}
-      activeKey={activeSection}
-      onKeyChange={onSectionChange}
-      onBack={onBack}
-      variant={variant}
-    />
-  );
-}
-
-function CampaignCreateSidebar({
-  campaign,
-  activeStep,
-  onStepChange,
-  onBack,
-  variant,
-}: {
-  campaign: Campaign;
-  activeStep: CampaignCreateStep;
-  onStepChange: (step: CampaignCreateStep) => void;
-  onBack: () => void;
-  variant?: "inset";
-}) {
-  return (
-    <SectionSidebar
-      title="New campaign"
-      description={campaign.name || "Campaign setup"}
-      items={campaignCreateSteps.map((step) => ({ key: step.id, label: step.label, icon: step.icon }))}
-      activeKey={activeStep}
-      onKeyChange={onStepChange}
-      onBack={onBack}
-      variant={variant}
-    />
-  );
-}
-
-function CampaignListSidebar({
-  onBack,
-  variant,
-}: {
-  onBack: () => void;
-  variant?: "inset";
-}) {
-  return (
-    <SectionSidebar
-      title="Campaigns"
-      description="Campaign library"
-      items={[{ key: "all", label: "All campaigns", icon: FileText }]}
-      activeKey="all"
-      onKeyChange={() => undefined}
-      onBack={onBack}
-      variant={variant}
-    />
-  );
-}
-
-function SettingsContextMenuItems({
-  activeSection,
-  onSelectSection,
-}: {
-  activeSection: SettingsSectionKey;
-  onSelectSection: (section: SettingsSectionKey) => void;
-}) {
-  return (
-    <ContextMenuGroup>
-      <ContextMenuLabel>Settings</ContextMenuLabel>
-      {settingsSections.map((section) => {
-        const Icon = section.icon;
-        const isActive = activeSection === section.key;
-        return (
-          <ContextMenuItem key={section.key} onClick={() => onSelectSection(section.key)} label={section.label}>
-            <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate">{section.label}</span>
-            {isActive ? <Check className="h-4 w-4 shrink-0" /> : null}
-          </ContextMenuItem>
-        );
-      })}
-    </ContextMenuGroup>
-  );
-}
-
-function SettingsMenuItems({
-  activeSection,
-  onSelectSection,
-}: {
-  activeSection: SettingsSectionKey;
-  onSelectSection: (section: SettingsSectionKey) => void;
-}) {
-  return (
-    <MenuGroup>
-      <MenuLabel>Settings</MenuLabel>
-      {settingsSections.map((section) => {
-        const Icon = section.icon;
-        const isActive = activeSection === section.key;
-        return (
-          <MenuItem key={section.key} onClick={() => onSelectSection(section.key)} label={section.label}>
-            <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate">{section.label}</span>
-            {isActive ? <Check className="h-4 w-4 shrink-0" /> : null}
-          </MenuItem>
-        );
-      })}
-    </MenuGroup>
-  );
-}
-
-function AppSidebar({
-  campaigns,
-  searchRuns,
-  selectedCampaignId,
-  selectedSearchRunId,
-  newSearchCampaignId,
-  view,
-  variant,
-  settingsSection,
-  campaignSection,
-  isCreatingCampaign,
-  isEditingCampaign,
-  newCampaignStep,
-  newCampaignDraft,
-  onViewChange,
-  onSettingsSectionChange,
-  onSettingsBack,
-  onCampaignSectionChange,
-  onNewCampaignStep,
-  onCampaignBack,
-  onCreateCampaign,
-  onEditCampaign,
-  onSelectCampaign,
-  onStartCampaignSearch,
-  onSelectSearchRun,
-  onDeleteSearchRun,
-}: {
-  campaigns: Campaign[];
-  searchRuns: SearchRun[];
-  selectedCampaignId?: string;
-  selectedSearchRunId?: string;
-  newSearchCampaignId?: string;
-  view: ViewKey;
-  variant?: "inset";
-  settingsSection: SettingsSectionKey;
-  campaignSection: CampaignFormTab;
-  isCreatingCampaign: boolean;
-  isEditingCampaign: boolean;
-  newCampaignStep: CampaignCreateStep;
-  newCampaignDraft: Campaign;
-  onViewChange: (view: ViewKey) => void;
-  onSettingsSectionChange: (section: SettingsSectionKey) => void;
-  onSettingsBack: () => void;
-  onCampaignSectionChange: (section: CampaignFormTab) => void;
-  onNewCampaignStep: (step: CampaignCreateStep) => void;
-  onCampaignBack: () => void;
-  onCreateCampaign: () => void;
-  onEditCampaign: (campaignId: string) => void;
-  onSelectCampaign: (campaignId: string) => void;
-  onStartCampaignSearch: (campaignId: string) => void;
-  onSelectSearchRun: (campaignId: string, runId: string) => void;
-  onDeleteSearchRun: (campaignId: string, runId: string) => void;
-}) {
-  const [visibleRunCounts, setVisibleRunCounts] = useState<Record<string, number>>({});
-  const openSettingsSection = (section: SettingsSectionKey) => {
-    onSettingsSectionChange(section);
-    onViewChange("settings");
-  };
-  const runsByCampaign = useMemo(() => {
-    const grouped = new Map<string, SearchRun[]>();
-    for (const run of searchRuns) {
-      const runs = grouped.get(run.campaignId) || [];
-      runs.push(run);
-      grouped.set(run.campaignId, runs);
-    }
-    for (const runs of grouped.values()) {
-      runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    }
-    return grouped;
-  }, [searchRuns]);
-
-  if (view === "settings") {
-    return (
-      <SettingsSidebar
-        variant={variant}
-        activeSection={settingsSection}
-        onSectionChange={onSettingsSectionChange}
-        onBack={onSettingsBack}
-      />
-    );
-  }
-
-  if (view === "campaigns" && isCreatingCampaign) {
-    return (
-      <CampaignCreateSidebar
-        variant={variant}
-        campaign={newCampaignDraft}
-        activeStep={newCampaignStep}
-        onStepChange={onNewCampaignStep}
-        onBack={onCampaignBack}
-      />
-    );
-  }
-
-  if (view === "campaigns" && isEditingCampaign) {
-    return (
-      <CampaignSettingsSidebar
-        variant={variant}
-        campaign={campaigns.find((campaign) => campaign.id === selectedCampaignId) || campaigns[0]}
-        activeSection={campaignSection}
-        onSectionChange={onCampaignSectionChange}
-        onBack={onCampaignBack}
-      />
-    );
-  }
-
-  if (view === "campaigns") {
-    return <CampaignListSidebar variant={variant} onBack={onCampaignBack} />;
-  }
-
-  return (
-    <Sidebar
-      data-slot="app-sidebar"
-      data-variant={variant}
-      className="bg-[#eef3f6]"
-      style={{ width: "var(--sidebar-width)" }}
-    >
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton className="h-10 px-2">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <Bot className="h-4 w-4" />
-              </div>
-              <div className="grid min-w-0 flex-1 text-left">
-                <span className="truncate text-sm font-semibold">Outreach Workbench</span>
-                <span className="truncate text-xs text-muted-foreground">Local-first desktop</span>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton onClick={onCreateCampaign}>
-              <Plus className="h-4 w-4" />
-              <span className="truncate">New campaign</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Platform</SidebarGroupLabel>
-          <SidebarMenu>
-            {views.map((item) => (
-              <SidebarMenuItem key={item.key}>
-                <SidebarMenuButton isActive={view === item.key} onClick={() => onViewChange(item.key)}>
-                  <item.icon className="h-4 w-4" />
-                  <span className="truncate">{item.label}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
-          </SidebarMenu>
-        </SidebarGroup>
-
-        <SidebarGroup>
-          <div className="flex items-center justify-between">
-            <SidebarGroupLabel>Campaigns & searches</SidebarGroupLabel>
-            <button
-              type="button"
-              title="Create campaign"
-              className="mr-1 rounded-md p-1 text-muted-foreground hover:bg-white hover:text-foreground"
-              onClick={onCreateCampaign}
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          </div>
-          <SidebarMenu>
-            {campaigns.map((campaign) => {
-              const campaignRuns = runsByCampaign.get(campaign.id) || [];
-              const isSelectedCampaign = selectedCampaignId === campaign.id;
-              const isDraftingNewSearch = newSearchCampaignId === campaign.id;
-              const selectedRunIndex = campaignRuns.findIndex((run) => run.id === selectedSearchRunId);
-              const visibleRunCount = Math.max(
-                visibleRunCounts[campaign.id] || sidebarSearchRunPageSize,
-                selectedRunIndex >= 0 ? selectedRunIndex + 1 : 0,
-              );
-              const visibleCampaignRuns = campaignRuns.slice(0, visibleRunCount);
-              const hiddenRunCount = Math.max(0, campaignRuns.length - visibleCampaignRuns.length);
-              return (
-                <SidebarMenuItem key={campaign.id}>
-                  <div
-                    className={cn(
-                      "group/campaign rounded-md transition-colors",
-                      isSelectedCampaign ? "bg-white shadow-sm" : "hover:bg-white/60",
-                    )}
-                  >
-                    <div className="flex min-w-0 items-start gap-1">
-                      <button
-                        type="button"
-                        className="flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-sm outline-none"
-                        onClick={() => onSelectCampaign(campaign.id)}
-                      >
-                        <CampaignIconAvatar campaign={campaign} size="sm" />
-                        <span className="grid min-w-0 flex-1">
-                          <span className="truncate text-[13px] font-medium">{campaign.name}</span>
-                          <span className="truncate text-xs text-muted-foreground">{campaign.description}</span>
-                        </span>
-                        {!campaign.enabled ? <Badge tone="muted">Off</Badge> : null}
-                      </button>
-                      <button
-                        type="button"
-                        title={`Edit ${campaign.name}`}
-                        aria-label={`Edit ${campaign.name}`}
-                        className="mt-1 rounded-md p-1.5 text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus:opacity-100 group-hover/campaign:opacity-100"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onEditCampaign(campaign.id);
-                        }}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        title={`Start new search for ${campaign.name}`}
-                        aria-label={`Start new search for ${campaign.name}`}
-                        className="mr-1 mt-1 rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onStartCampaignSearch(campaign.id);
-                        }}
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    {isDraftingNewSearch || campaignRuns.length ? (
-                      <div className="ml-5 grid gap-0.5 border-l border-border/70 pb-2 pl-2">
-                        {isDraftingNewSearch ? (
-                          <button
-                            type="button"
-                            className="flex min-w-0 items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-left text-xs font-medium text-foreground"
-                            onClick={() => onStartCampaignSearch(campaign.id)}
-                          >
-                            <Plus className="h-3.5 w-3.5 shrink-0" />
-                            <span className="min-w-0 flex-1 truncate">New search draft</span>
-                          </button>
-                        ) : null}
-                        {visibleCampaignRuns.map((run, index) => (
-                          <div
-                            key={run.id}
-                            className={cn(
-                              "group/run flex min-w-0 items-center rounded-md transition",
-                              selectedSearchRunId === run.id
-                                ? "bg-muted text-foreground"
-                                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
-                            )}
-                          >
-                            <button
-                              type="button"
-                              title={searchRunLabel(run)}
-                              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs outline-none"
-                              onClick={() => onSelectSearchRun(campaign.id, run.id)}
-                            >
-                              <Search className="h-3.5 w-3.5 shrink-0" />
-                              <span className="min-w-0 flex-1 truncate">
-                                {index === 0 ? "Latest: " : ""}
-                                {run.originalPrompt}
-                              </span>
-                              <span className="shrink-0 tabular-nums">{run.resultCount}</span>
-                            </button>
-                            <button
-                              type="button"
-                              title="Remove search and its saved results"
-                              aria-label={`Remove search ${run.originalPrompt}`}
-                              className="mr-1 rounded-md p-1 text-muted-foreground opacity-0 transition hover:bg-background hover:text-destructive focus:opacity-100 group-hover/run:opacity-100"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onDeleteSearchRun(campaign.id, run.id);
-                              }}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                        {hiddenRunCount ? (
-                          <button
-                            type="button"
-                            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-muted-foreground transition hover:bg-muted/70 hover:text-foreground"
-                            onClick={() =>
-                              setVisibleRunCounts((current) => ({
-                                ...current,
-                                [campaign.id]: visibleCampaignRuns.length + sidebarSearchRunPageSize,
-                              }))
-                            }
-                          >
-                            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                            <span className="min-w-0 flex-1 truncate">See more searches</span>
-                            <span className="shrink-0 tabular-nums">+{Math.min(hiddenRunCount, sidebarSearchRunPageSize)}</span>
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
-        </SidebarGroup>
-      </SidebarContent>
-
-      <SidebarFooter className="border-t">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <ContextMenu>
-              <ContextMenuTrigger className="block rounded-md">
-                <div className="flex h-8 w-full min-w-0 items-center overflow-hidden rounded-md text-sm text-foreground/80 transition-colors hover:bg-white/70 hover:text-foreground">
-                  <button
-                    type="button"
-                    className="flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => onViewChange("settings")}
-                  >
-                    <CircleHelp className="h-4 w-4 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">Help & settings</span>
-                  </button>
-                  <Menu>
-                    <MenuTrigger
-                      type="button"
-                      aria-label="Open settings menu"
-                      title="Open settings menu"
-                      className="flex h-full w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-white hover:text-foreground"
-                    >
-                      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                    </MenuTrigger>
-                    <MenuContent side="top" align="end">
-                      <SettingsMenuItems activeSection={settingsSection} onSelectSection={openSettingsSection} />
-                    </MenuContent>
-                  </Menu>
-                </div>
-              </ContextMenuTrigger>
-              <ContextMenuContent>
-                <SettingsContextMenuItems activeSection={settingsSection} onSelectSection={openSettingsSection} />
-              </ContextMenuContent>
-            </ContextMenu>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
-    </Sidebar>
-  );
-}
-
 export default function App() {
   const storage = useMemo(() => createStorageProvider(), []);
   const [state, setState] = useState<AppState>(defaultAppState);
@@ -2663,6 +1750,8 @@ export default function App() {
   const [campaignAssistantBrief, setCampaignAssistantBrief] = useState("");
   const [campaignAssistantStatus, setCampaignAssistantStatus] = useState("Describe the campaign and let the agent fill the form.");
   const [isFillingCampaign, setIsFillingCampaign] = useState(false);
+  const [generatingSuggestionCampaignId, setGeneratingSuggestionCampaignId] = useState<string>();
+  const [searchSuggestionIssue, setSearchSuggestionIssue] = useState("");
   const [sourceTargetAssistantSource, setSourceTargetAssistantSource] = useState<SearchSource>();
   const [composerFocusNonce, setComposerFocusNonce] = useState(0);
   const [isCreatingCampaign, setIsCreatingCampaign] = useState(false);
@@ -2677,10 +1766,15 @@ export default function App() {
   const [importText, setImportText] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const searchTraceStartRef = useRef<number>(Date.now());
+  const stateRef = useRef<AppState>(state);
   const activeLLM = useMemo(() => createLLMProvider(state.settings), [state.settings]);
   const activeSearch = useMemo(() => createSearchProvider(state.settings), [state.settings]);
   const selectedCampaign =
     state.campaigns.find((campaign) => campaign.id === state.selectedCampaignId) || state.campaigns[0];
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   useEffect(() => {
     selectedSearchRunIdRef.current = selectedSearchRunId;
@@ -2804,10 +1898,15 @@ export default function App() {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [selectedCampaign, state.searchRuns]);
 
-  const latestRun = campaignSearchRuns[0];
+  const campaignSavedSearches = useMemo(() => groupSearchRunsBySavedSearch(campaignSearchRuns), [campaignSearchRuns]);
+  const latestSavedSearch = campaignSavedSearches[0];
+  const latestRun = latestSavedSearch?.latestRun;
   const isNewSearchDraft = isNewSearchDraftId(selectedSearchRunId);
-  const selectedRun = isNewSearchDraft ? undefined : campaignSearchRuns.find((run) => run.id === selectedSearchRunId);
-  const activeSearchViewId = isNewSearchDraft ? selectedSearchRunId : selectedRun?.id || latestRun?.id;
+  const selectedSavedSearch = isNewSearchDraft
+    ? undefined
+    : campaignSavedSearches.find((search) => search.id === selectedSearchRunId);
+  const selectedRun = selectedSavedSearch?.latestRun;
+  const activeSearchViewId = isNewSearchDraft ? selectedSearchRunId : selectedSavedSearch?.id || latestSavedSearch?.id;
   const isCurrentSearchRunning = Boolean(isRunning && runningSearchViewId && runningSearchViewId === activeSearchViewId);
   const isAnotherSearchRunning = Boolean(isRunning && !isCurrentSearchRunning);
   const currentSearchTrace = searchTraceViewId === activeSearchViewId ? searchTrace : [];
@@ -2817,11 +1916,12 @@ export default function App() {
     const campaignOpportunities = state.opportunities.filter(
       (opportunity) => opportunity.campaignId === selectedCampaign.id,
     ).filter((opportunity) => !opportunityMatchesCampaignExclusion(opportunity, selectedCampaign));
-    const baseOpportunities = selectedRun
-      ? campaignOpportunities.filter((opportunity) => opportunity.searchRunId === selectedRun.id)
+    const selectedSavedSearchRunIds = new Set(selectedSavedSearch?.runs.map((run) => run.id) || []);
+    const baseOpportunities = selectedSavedSearch
+      ? campaignOpportunities.filter((opportunity) => selectedSavedSearchRunIds.has(opportunity.searchRunId))
       : uniqueCampaignOpportunities(campaignOpportunities);
     return baseOpportunities.sort((a, b) => b.fitScore - a.fitScore || a.riskScore - b.riskScore);
-  }, [isNewSearchDraft, selectedCampaign, selectedRun, state.opportunities]);
+  }, [isNewSearchDraft, selectedCampaign, selectedSavedSearch, state.opportunities]);
 
   const resultSourceOptions = useMemo(
     () => Array.from(new Set(opportunityPool.map((opportunity) => opportunity.source))).sort(),
@@ -2882,12 +1982,23 @@ export default function App() {
   );
   const pendingDeleteRun = pendingSearchRunDelete
     ? state.searchRuns.find(
-        (run) => run.id === pendingSearchRunDelete.runId && run.campaignId === pendingSearchRunDelete.campaignId,
+        (run) =>
+          run.campaignId === pendingSearchRunDelete.campaignId &&
+          (run.id === pendingSearchRunDelete.runId || searchRunSavedSearchId(run) === pendingSearchRunDelete.runId),
       )
     : undefined;
+  const pendingDeleteRunIds = pendingSearchRunDelete
+    ? state.searchRuns
+        .filter(
+          (run) =>
+            run.campaignId === pendingSearchRunDelete.campaignId &&
+            searchRunSavedSearchId(run) === pendingSearchRunDelete.runId,
+        )
+        .map((run) => run.id)
+    : [];
   const pendingDeleteOpportunityIds = pendingDeleteRun
     ? state.opportunities
-        .filter((opportunity) => opportunity.searchRunId === pendingDeleteRun.id)
+        .filter((opportunity) => pendingDeleteRunIds.includes(opportunity.searchRunId))
         .map((opportunity) => opportunity.id)
     : [];
   const pendingDeleteDraftCount = pendingDeleteOpportunityIds.length
@@ -3048,7 +2159,11 @@ export default function App() {
     }
   }
 
-  async function runSearch(searchPrompt: string, campaignOverride?: Campaign, options?: { preferLatest?: boolean }) {
+  async function runSearch(
+    searchPrompt: string,
+    campaignOverride?: Campaign,
+    options?: { preferLatest?: boolean; targetSavedSearchId?: string; preserveSelection?: boolean },
+  ) {
     const trimmedPrompt = searchPrompt.trim();
     const campaignForRun = campaignOverride || selectedCampaign;
     if (!campaignForRun || isRunning) return;
@@ -3058,31 +2173,41 @@ export default function App() {
       setSearchIssue("Add a little campaign context first, then search can run without a separate prompt.");
       return;
     }
+    const currentState = stateRef.current;
     const stateForRun = isLatestCheck
-      ? { ...state, settings: { ...state.settings, searchSort: "latest" as const } }
-      : state;
+      ? { ...currentState, settings: { ...currentState.settings, searchSort: "latest" as const } }
+      : currentState;
     const searchForRun = isLatestCheck ? createSearchProvider(stateForRun.settings) : activeSearch;
 
     const selectedViewId = selectedSearchRunIdRef.current;
     const selectedDraftForCampaign =
       isNewSearchDraftId(selectedViewId) && selectedViewId?.includes(`_${campaignForRun.id}_`);
-    const selectedRunForCampaign = state.searchRuns.some(
-      (run) => run.id === selectedViewId && run.campaignId === campaignForRun.id,
+    const campaignRunsForRun = currentState.searchRuns.filter((run) => run.campaignId === campaignForRun.id);
+    const campaignSavedSearchesForRun = groupSearchRunsBySavedSearch(campaignRunsForRun);
+    const selectedSavedSearchForCampaign = campaignSavedSearchesForRun.find((search) => search.id === selectedViewId);
+    const latestSavedSearchForCampaign = campaignSavedSearchesForRun[0];
+    const requestedSavedSearchForCampaign = options?.targetSavedSearchId
+      ? campaignSavedSearchesForRun.find((search) => search.id === options.targetSavedSearchId)
+      : undefined;
+    const matchingSavedSearchForPrompt = campaignSavedSearchesForRun.find(
+      (search) => search.originalPrompt.trim().toLowerCase() === effectivePrompt.trim().toLowerCase(),
     );
-    const runViewId =
-      selectedDraftForCampaign || selectedRunForCampaign
-        ? selectedViewId!
-        : selectedRun?.campaignId === campaignForRun.id
-          ? selectedRun.id
-          : createNewSearchDraftId(campaignForRun.id);
+    const targetSavedSearchId = requestedSavedSearchForCampaign?.id || (isLatestCheck
+      ? selectedSavedSearchForCampaign?.id || latestSavedSearchForCampaign?.id
+      : matchingSavedSearchForPrompt?.id);
+    const runViewId = selectedDraftForCampaign
+      ? selectedViewId!
+      : targetSavedSearchId || createNewSearchDraftId(campaignForRun.id);
 
-    if (campaignForRun.id !== state.selectedCampaignId) {
+    if (campaignForRun.id !== currentState.selectedCampaignId) {
       commit((current) => ({ ...current, selectedCampaignId: campaignForRun.id }));
     }
-    setSelectedSearchRunId(runViewId);
-    selectedSearchRunIdRef.current = runViewId;
-    setRunningSearchViewId(runViewId);
-    setSearchTraceViewId(runViewId);
+    if (!options?.preserveSelection) {
+      setSelectedSearchRunId(runViewId);
+      selectedSearchRunIdRef.current = runViewId;
+    }
+    setRunningSearchViewId(options?.preserveSelection ? activeSearchViewId || runViewId : runViewId);
+    if (!options?.preserveSelection) setSearchTraceViewId(runViewId);
     setSelectedOpportunityId(undefined);
     setSearchIssue("");
     setSubmittedPrompt(effectivePrompt);
@@ -3112,7 +2237,7 @@ export default function App() {
         },
       });
       const existingCampaignUrls = new Set(
-        state.opportunities
+        stateRef.current.opportunities
           .filter((opportunity) => opportunity.campaignId === campaignForRun.id)
           .map((opportunity) => opportunityKey(opportunity)),
       );
@@ -3122,28 +2247,34 @@ export default function App() {
       const newOpportunityIds = new Set(newOpportunities.map((opportunity) => opportunity.id));
       const newSnapshots = result.snapshots.filter((snapshot) => newOpportunityIds.has(snapshot.opportunityId));
       const duplicateOpportunityCount = Math.max(0, result.opportunities.length - newOpportunities.length);
+      const savedSearchId = targetSavedSearchId || result.searchRun.id;
       const savedSearchRun = {
         ...result.searchRun,
+        savedSearchId,
         resultCount: newOpportunities.length,
       };
       setRunStatus(
         `Search ready. ${newOpportunities.length} new unique opportunit${
           newOpportunities.length === 1 ? "y" : "ies"
-        } saved.`,
+        } saved${targetSavedSearchId ? " to this saved search" : ""}.`,
       );
-      const stillViewingRun = selectedSearchRunIdRef.current === runViewId;
+      const stillViewingRun = !options?.preserveSelection && selectedSearchRunIdRef.current === runViewId;
       if (stillViewingRun) {
-        setSelectedSearchRunId(undefined);
-        selectedSearchRunIdRef.current = undefined;
-        setSearchTraceViewId(savedSearchRun.id);
+        setSelectedSearchRunId(savedSearchId);
+        selectedSearchRunIdRef.current = savedSearchId;
+        setSearchTraceViewId(savedSearchId);
       }
-      setState((current) => ({
-        ...current,
-        searchRuns: [savedSearchRun, ...current.searchRuns],
-        opportunities: [...newOpportunities, ...current.opportunities],
-        threadSnapshots: [...newSnapshots, ...current.threadSnapshots],
-        llmRuns: [...result.llmRuns, ...current.llmRuns],
-      }));
+      setState((current) => {
+        const next = {
+          ...current,
+          searchRuns: [savedSearchRun, ...current.searchRuns],
+          opportunities: [...newOpportunities, ...current.opportunities],
+          threadSnapshots: [...newSnapshots, ...current.threadSnapshots],
+          llmRuns: [...result.llmRuns, ...current.llmRuns],
+        };
+        stateRef.current = next;
+        return next;
+      });
       updateSearchProgress({
         stage: "store_results",
         label: "Save",
@@ -3152,6 +2283,7 @@ export default function App() {
         traceTitle: "Saved run locally",
         traceOutput: {
           searchRunId: savedSearchRun.id,
+          savedSearchId,
           foundOpportunities: result.opportunities.length,
           savedOpportunities: newOpportunities.length,
           duplicatesAlreadyInCampaign: duplicateOpportunityCount,
@@ -3198,33 +2330,50 @@ export default function App() {
   async function retryLatestSearch() {
     await runSearch(selectedRun?.originalPrompt || latestRun?.originalPrompt || submittedPrompt || prompt, undefined, {
       preferLatest: true,
+      targetSavedSearchId: selectedSavedSearch?.id,
     });
   }
 
-  async function broadenLatestSearch() {
-    const basePrompt = selectedRun?.originalPrompt || latestRun?.originalPrompt || submittedPrompt || prompt;
-    await runSearch(`Find broader related discussion threads for: ${basePrompt}`);
+  async function syncCampaignSavedSearches() {
+    if (!selectedCampaign || isRunning || !campaignSavedSearches.length) return;
+    const searchesToSync = [...campaignSavedSearches];
+    setRunStatus(`Syncing ${searchesToSync.length} saved search${searchesToSync.length === 1 ? "" : "es"}...`);
+    for (const savedSearch of searchesToSync) {
+      await runSearch(savedSearch.originalPrompt, selectedCampaign, {
+        preferLatest: true,
+        targetSavedSearchId: savedSearch.id,
+        preserveSelection: true,
+      });
+    }
+    setRunStatus(`Synced ${searchesToSync.length} saved search${searchesToSync.length === 1 ? "" : "es"}.`);
   }
 
   function deleteSearchRun(campaignId: string, runId: string) {
-    const run = state.searchRuns.find((item) => item.id === runId && item.campaignId === campaignId);
+    const run = state.searchRuns.find(
+      (item) => item.campaignId === campaignId && (item.id === runId || searchRunSavedSearchId(item) === runId),
+    );
     if (!run) return;
-    setPendingSearchRunDelete({ campaignId, runId });
+    setPendingSearchRunDelete({ campaignId, runId: searchRunSavedSearchId(run) });
   }
 
   function confirmDeleteSearchRun() {
     if (!pendingSearchRunDelete) return;
     const { runId } = pendingSearchRunDelete;
+    const deletedRunIds = new Set(
+      state.searchRuns
+        .filter((run) => run.campaignId === pendingSearchRunDelete.campaignId && searchRunSavedSearchId(run) === runId)
+        .map((run) => run.id),
+    );
     const deletedOpportunityIds = new Set(
       state.opportunities
-        .filter((opportunity) => opportunity.searchRunId === runId)
+        .filter((opportunity) => deletedRunIds.has(opportunity.searchRunId))
         .map((opportunity) => opportunity.id),
     );
 
     commit((current) => ({
       ...current,
-      searchRuns: current.searchRuns.filter((item) => item.id !== runId),
-      opportunities: current.opportunities.filter((opportunity) => opportunity.searchRunId !== runId),
+      searchRuns: current.searchRuns.filter((item) => !deletedRunIds.has(item.id)),
+      opportunities: current.opportunities.filter((opportunity) => !deletedRunIds.has(opportunity.searchRunId)),
       threadSnapshots: current.threadSnapshots.filter((snapshot) => !deletedOpportunityIds.has(snapshot.opportunityId)),
       drafts: current.drafts.filter((draft) => !deletedOpportunityIds.has(draft.opportunityId)),
     }));
@@ -3270,8 +2419,7 @@ export default function App() {
 
   async function createDraftMode(opportunity: Opportunity, mode: DraftMode) {
     setSelectedOpportunityId(opportunity.id);
-    const option = draftModeOptions.find((item) => item.mode === mode);
-    await ensureDraft(opportunity, option?.instruction, { forceFresh: mode === "helpful" });
+    await ensureDraft(opportunity, draftModeInstruction(mode), { forceFresh: mode === "helpful" });
   }
 
   function skipOpportunity(opportunity: Opportunity) {
@@ -3528,6 +2676,38 @@ export default function App() {
     }));
   }
 
+  function startCampaignSearch(campaignId: string) {
+    const draftId = createNewSearchDraftId(campaignId);
+    setPrompt("");
+    setSubmittedPrompt("");
+    if (!isRunning) {
+      setRunStatus("Ready for a new search. Add an optional prompt or run the campaign.");
+      resetSearchProgress();
+      setSearchTraceViewId(undefined);
+    }
+    setSearchIssue("");
+    setSelectedSearchRunId(draftId);
+    selectedSearchRunIdRef.current = draftId;
+    setSelectedOpportunityId(undefined);
+    commit((current) => ({ ...current, selectedCampaignId: campaignId }));
+    setIsCreatingCampaign(false);
+    setIsEditingCampaign(false);
+    setView("search");
+    setComposerFocusNonce((value) => value + 1);
+  }
+
+  function startEditCampaign(campaignId: string) {
+    if (view !== "campaigns") setLastAppView(view);
+    commit((current) => ({ ...current, selectedCampaignId: campaignId }));
+    setActiveCampaignSection("overview");
+    setIsCreatingCampaign(false);
+    setIsEditingCampaign(true);
+    setSelectedSearchRunId(undefined);
+    selectedSearchRunIdRef.current = undefined;
+    setSelectedOpportunityId(undefined);
+    setView("campaigns");
+  }
+
   function startCreateCampaign() {
     const draft = createEmptyCampaign("");
     setNewCampaignDraft(draft);
@@ -3586,20 +2766,24 @@ export default function App() {
       return;
     }
     setIsFillingCampaign(true);
-    setCampaignAssistantStatus(`Asking ${providerLabel(state.settings.provider)} to prepare the campaign...`);
+    setCampaignAssistantStatus("Reading website context if a URL was provided...");
     await waitForBrowserPaint();
     try {
-      const baseCampaign = {
+      const websiteContext = await readWebsiteContextFromBrief(trimmed, newCampaignDraft.websiteUrl);
+      const baseCampaign = applyWebsiteContextToCampaign({
         ...newCampaignDraft,
         name: newCampaignDraft.name || newCampaignName || trimmed.split(/\s+/).slice(0, 5).join(" "),
         description: newCampaignDraft.description || newCampaignDescription || trimmed,
-      };
-      const suggestion = sanitizeCampaignSuggestion(await activeLLM.suggestCampaign(trimmed, baseCampaign));
+      }, websiteContext);
+      const enrichedBrief = campaignBriefWithWebsiteContext(trimmed, websiteContext);
+      setCampaignAssistantStatus(`Asking ${providerLabel(state.settings.provider)} to prepare the campaign...`);
+      await waitForBrowserPaint();
+      const suggestion = sanitizeCampaignSuggestion(await activeLLM.suggestCampaign(enrichedBrief, baseCampaign));
       const next = mergeCampaignSuggestion(baseCampaign, suggestion);
       setNewCampaignDraft(next);
       setNewCampaignName(next.name);
       setNewCampaignDescription(next.description);
-      setCampaignAssistantStatus("Campaign draft filled. Review each section before creating it.");
+      setCampaignAssistantStatus(`Campaign draft filled${websiteContextStatusSuffix(websiteContext)}. Review each section before creating it.`);
       setNewCampaignStep("basics");
       setNewCampaignError("");
     } catch (error) {
@@ -3616,16 +2800,57 @@ export default function App() {
       return;
     }
     setIsFillingCampaign(true);
-    setCampaignAssistantStatus(`Asking ${providerLabel(state.settings.provider)} to fill the campaign form...`);
+    setCampaignAssistantStatus("Reading website context if a URL was provided...");
     await waitForBrowserPaint();
     try {
-      const suggestion = sanitizeCampaignSuggestion(await activeLLM.suggestCampaign(trimmed, campaign));
-      updateCampaign(mergeCampaignSuggestion(campaign, suggestion));
-      setCampaignAssistantStatus("Form filled. Review the fields before searching.");
+      const websiteContext = await readWebsiteContextFromBrief(trimmed, campaign.websiteUrl);
+      const campaignWithWebsite = applyWebsiteContextToCampaign(campaign, websiteContext);
+      const enrichedBrief = campaignBriefWithWebsiteContext(trimmed, websiteContext);
+      setCampaignAssistantStatus(`Asking ${providerLabel(state.settings.provider)} to fill the campaign form...`);
+      await waitForBrowserPaint();
+      const suggestion = sanitizeCampaignSuggestion(await activeLLM.suggestCampaign(enrichedBrief, campaignWithWebsite));
+      updateCampaign(mergeCampaignSuggestion(campaignWithWebsite, suggestion));
+      setCampaignAssistantStatus(`Form filled${websiteContextStatusSuffix(websiteContext)}. Review the fields before searching.`);
     } catch (error) {
       setCampaignAssistantStatus(`Could not fill campaign: ${errorMessage(error, "Provider failed")}`);
     } finally {
       setIsFillingCampaign(false);
+    }
+  }
+
+  async function generateMoreSearchSuggestions(campaign?: Campaign) {
+    const campaignForSuggestions = campaign || selectedCampaign;
+    if (!campaignForSuggestions || generatingSuggestionCampaignId) return;
+
+    const savedSearchPrompts = groupSearchRunsBySavedSearch(
+      state.searchRuns.filter((run) => run.campaignId === campaignForSuggestions.id),
+    ).map((search) => search.originalPrompt);
+    const existingPrompts = [
+      ...savedSearchPrompts,
+      ...(campaignForSuggestions.searchSuggestions || []).map((suggestion) => suggestion.query),
+    ];
+
+    setGeneratingSuggestionCampaignId(campaignForSuggestions.id);
+    setSearchSuggestionIssue("");
+    await waitForBrowserPaint();
+    try {
+      const suggestions = sanitizeSearchSuggestions(
+        await activeLLM.suggestSearches(campaignForSuggestions, existingPrompts, 8),
+        existingPrompts,
+      );
+      if (!suggestions.length) {
+        setSearchSuggestionIssue("No new suggestions came back. Try adding more campaign topics or source targets.");
+        return;
+      }
+      updateCampaign({
+        ...campaignForSuggestions,
+        searchSuggestions: mergeSearchSuggestions(campaignForSuggestions.searchSuggestions, suggestions),
+        updatedAt: nowIso(),
+      });
+    } catch (error) {
+      setSearchSuggestionIssue(`Could not generate suggestions: ${errorMessage(error, "Provider failed")}`);
+    } finally {
+      setGeneratingSuggestionCampaignId(undefined);
     }
   }
 
@@ -3744,22 +2969,21 @@ export default function App() {
       description: campaign.description || campaign.targetAudience || "Open campaign inbox",
       campaignId: campaign.id,
     }));
-    const searchCommands: AppCommand[] = [...state.searchRuns]
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    const searchCommands: AppCommand[] = groupSearchRunsBySavedSearch(state.searchRuns)
       .slice(0, 12)
-      .map((run) => {
-        const campaign = campaignById.get(run.campaignId);
-        const date = new Date(run.createdAt);
+      .map((search) => {
+        const campaign = campaignById.get(search.campaignId);
+        const date = new Date(search.lastCheckedAt);
         const dateLabel = Number.isNaN(date.getTime())
           ? "Saved search"
           : date.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
         return {
-          id: `search:${run.id}`,
+          id: `search:${search.id}`,
           type: "search",
-          label: run.originalPrompt,
-          description: `${campaign?.name || "Campaign"} - ${dateLabel}`,
-          campaignId: run.campaignId,
-          runId: run.id,
+          label: search.originalPrompt,
+          description: `${campaign?.name || "Campaign"} - ${search.resultCount} saved - checked ${dateLabel}`,
+          campaignId: search.campaignId,
+          runId: search.id,
         };
       });
 
@@ -3818,9 +3042,9 @@ export default function App() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove search?</AlertDialogTitle>
+            <AlertDialogTitle>Remove saved search?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the saved search run
+              This removes the saved search
               {pendingDeleteRun?.originalPrompt ? ` "${pendingDeleteRun.originalPrompt}"` : ""} and{" "}
               {pendingDeleteOpportunityIds.length} saved result
               {pendingDeleteOpportunityIds.length === 1 ? "" : "s"}
@@ -3832,7 +3056,7 @@ export default function App() {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <Button variant="destructive" onClick={confirmDeleteSearchRun}>
               <Trash2 className="h-4 w-4" />
-              Remove search
+              Remove saved search
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -3845,7 +3069,7 @@ export default function App() {
             campaigns={state.campaigns}
             searchRuns={state.searchRuns}
             selectedCampaignId={state.selectedCampaignId}
-            selectedSearchRunId={isNewSearchDraft ? undefined : selectedRun?.id}
+            selectedSearchRunId={isNewSearchDraft ? undefined : selectedSavedSearch?.id}
             newSearchCampaignId={isNewSearchDraft ? state.selectedCampaignId : undefined}
             view={view}
             settingsSection={activeSettingsSection}
@@ -3861,15 +3085,7 @@ export default function App() {
             onNewCampaignStep={setNewCampaignStep}
             onCampaignBack={closeCampaignSettings}
             onCreateCampaign={startCreateCampaign}
-            onEditCampaign={(campaignId) => {
-              if (view !== "campaigns") setLastAppView(view);
-              commit((current) => ({ ...current, selectedCampaignId: campaignId }));
-              setActiveCampaignSection("overview");
-              setIsCreatingCampaign(false);
-              setIsEditingCampaign(true);
-              setSelectedSearchRunId(undefined);
-              setView("campaigns");
-            }}
+            onEditCampaign={startEditCampaign}
             onSelectCampaign={(campaignId) => {
               commit((current) => ({ ...current, selectedCampaignId: campaignId }));
               setSelectedSearchRunId(undefined);
@@ -3877,28 +3093,11 @@ export default function App() {
               setIsEditingCampaign(false);
               setView("search");
             }}
-            onStartCampaignSearch={(campaignId) => {
-              const draftId = createNewSearchDraftId(campaignId);
-              setPrompt("");
-              setSubmittedPrompt("");
-              if (!isRunning) {
-                setRunStatus("Ready for a new search. Add an optional prompt or run the campaign.");
-                resetSearchProgress();
-                setSearchTraceViewId(undefined);
-              }
-              setSearchIssue("");
-              setSelectedSearchRunId(draftId);
-              selectedSearchRunIdRef.current = draftId;
-              setSelectedOpportunityId(undefined);
-              commit((current) => ({ ...current, selectedCampaignId: campaignId }));
-              setIsCreatingCampaign(false);
-              setIsEditingCampaign(false);
-              setView("search");
-              setComposerFocusNonce((value) => value + 1);
-            }}
+            onStartCampaignSearch={startCampaignSearch}
             onSelectSearchRun={(campaignId, runId) => {
               commit((current) => ({ ...current, selectedCampaignId: campaignId }));
               setSelectedSearchRunId(runId);
+              selectedSearchRunIdRef.current = runId;
               setSelectedOpportunityId(undefined);
               setIsCreatingCampaign(false);
               setIsEditingCampaign(false);
@@ -3918,7 +3117,11 @@ export default function App() {
                     campaign={selectedCampaign}
                     latestRun={isNewSearchDraft ? undefined : selectedRun || latestRun}
                     opportunityScope={isNewSearchDraft ? "new" : selectedRun ? "run" : "campaign"}
-                    searchRunCount={campaignSearchRuns.length}
+                    searchRunCount={campaignSavedSearches.length}
+                    searchCheckCount={selectedSavedSearch ? selectedSavedSearch.runs.length : campaignSearchRuns.length}
+                    savedSearches={campaignSavedSearches}
+                    selectedSavedSearch={selectedSavedSearch}
+                    savedSearchPrompts={campaignSavedSearches.map((search) => search.originalPrompt)}
                     opportunities={visibleOpportunities}
                     totalOpportunityCount={opportunityPool.length}
                     sourceOptions={resultSourceOptions}
@@ -3937,30 +3140,32 @@ export default function App() {
                     selectedDraft={selectedDraft}
                     urlSeen={selectedUrlSeen}
                     duplicateWording={selectedDuplicateWording}
-              linkUsedToday={selectedLinkUsedToday}
-              prompt={prompt}
+                    linkUsedToday={selectedLinkUsedToday}
+                    prompt={prompt}
                     composerFocusNonce={composerFocusNonce}
-                    submittedPrompt={submittedPrompt}
                     setPrompt={setPrompt}
                     isRunning={isCurrentSearchRunning}
                     isAnotherSearchRunning={isAnotherSearchRunning}
                     runStatus={runStatus}
                     searchIssue={searchTraceViewId === activeSearchViewId || !isRunning ? searchIssue : ""}
-                    searchSteps={searchSteps}
                     searchTrace={currentSearchTrace}
                     draftingOpportunityCounts={draftingOpportunityCounts}
                     draftErrors={draftErrors}
                     settings={state.settings}
-                    codexModels={availableCodexModels}
-                    openCodeModels={availableOpenCodeModels}
-                    openCodeStatus={openCodeModelStatus}
-                    ollamaModels={availableOllamaModels}
-                    ollamaStatus={ollamaModelStatus}
                     onUpdateSettings={updateSettings}
                     onUpdateCampaign={updateCampaign}
+                    onGenerateSearchSuggestions={() => generateMoreSearchSuggestions(selectedCampaign)}
+                    isGeneratingSearchSuggestions={generatingSuggestionCampaignId === selectedCampaign?.id}
+                    searchSuggestionIssue={searchSuggestionIssue}
                     onSubmit={handlePromptSubmit}
                     onRetrySearch={retryLatestSearch}
-                    onBroadenSearch={broadenLatestSearch}
+                    onSyncCampaignSearches={syncCampaignSavedSearches}
+                    onEditCampaign={() => selectedCampaign && startEditCampaign(selectedCampaign.id)}
+                    onSelectSavedSearch={(searchId) => {
+                      setSelectedSearchRunId(searchId);
+                      selectedSearchRunIdRef.current = searchId;
+                      setSelectedOpportunityId(undefined);
+                    }}
                     onReview={reviewOpportunity}
                     onNoLink={makeNoLink}
                     onDraftMode={createDraftMode}
@@ -4002,25 +3207,13 @@ export default function App() {
                     isAssistantRunning={isFillingCampaign}
                     sourceTargetAssistantSource={sourceTargetAssistantSource}
                     providerName={providerLabel(state.settings.provider)}
-                    settings={state.settings}
-                    codexModels={availableCodexModels}
-                    openCodeModels={availableOpenCodeModels}
-                    openCodeStatus={openCodeModelStatus}
-                    ollamaModels={availableOllamaModels}
-                    ollamaStatus={ollamaModelStatus}
                     onAssistantBriefChange={setCampaignAssistantBrief}
                     onSectionChange={setActiveCampaignSection}
                     onFillWithAgent={fillCampaignWithAgent}
                     onFillNewCampaignWithAgent={fillNewCampaignWithAgent}
                     onFindSourceTargets={findSourceTargetsWithAgent}
                     onCreate={startCreateCampaign}
-                    onEdit={(campaignId) => {
-                      commit((current) => ({ ...current, selectedCampaignId: campaignId }));
-                      setActiveCampaignSection("overview");
-                      setIsCreatingCampaign(false);
-                      setIsEditingCampaign(true);
-                      setSelectedSearchRunId(undefined);
-                    }}
+                    onEdit={startEditCampaign}
                     onSelectCampaign={(campaignId) => {
                       commit((current) => ({ ...current, selectedCampaignId: campaignId }));
                       setSelectedSearchRunId(undefined);
@@ -4029,25 +3222,7 @@ export default function App() {
                       setIsEditingCampaign(false);
                       setView("search");
                     }}
-                    onStartSearch={(campaignId) => {
-                      const draftId = createNewSearchDraftId(campaignId);
-                      setPrompt("");
-                      setSubmittedPrompt("");
-                      if (!isRunning) {
-                        setRunStatus("Ready for a new search. Add an optional prompt or run the campaign.");
-                        resetSearchProgress();
-                        setSearchTraceViewId(undefined);
-                      }
-                      setSearchIssue("");
-                      setSelectedSearchRunId(draftId);
-                      selectedSearchRunIdRef.current = draftId;
-                      setSelectedOpportunityId(undefined);
-                      commit((current) => ({ ...current, selectedCampaignId: campaignId }));
-                      setIsCreatingCampaign(false);
-                      setIsEditingCampaign(false);
-                      setView("search");
-                      setComposerFocusNonce((value) => value + 1);
-                    }}
+                    onStartSearch={startCampaignSearch}
                     onSelectSearchRun={(campaignId, runId) => {
                       commit((current) => ({ ...current, selectedCampaignId: campaignId }));
                       setSelectedSearchRunId(runId);
@@ -4072,7 +3247,6 @@ export default function App() {
                     }}
                     onSubmitCreate={submitCreateCampaign}
                     onCancelCreate={cancelCreateCampaign}
-                    onUpdateSettings={updateSettings}
                     onUpdate={updateCampaign}
                     onDelete={(id) =>
                       commit((current) => ({
@@ -4183,135 +3357,15 @@ export default function App() {
   );
 }
 
-function AgentTracePanel({ trace, isRunning }: { trace: SearchTraceItem[]; isRunning: boolean }) {
-  const [copiedLogs, setCopiedLogs] = useState(false);
-  if (!trace.length && !isRunning) return null;
-  const elapsedMs = trace.at(-1)?.elapsedMs || 0;
-  const groups = defaultSearchSteps
-    .map((step) => {
-      const items = trace.filter((item) => item.stage === step.stage);
-      const latest = items.at(-1);
-      return {
-        stage: step.stage,
-        label: step.label,
-        status: latest?.status || step.status,
-        detail: latest?.detail || step.detail,
-        items,
-      };
-    })
-    .filter((group) => group.items.length);
-
-  async function copyPipelineLogs(event: MouseEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    await copyTextWithFallback(formatPipelineLogs(trace, isRunning));
-    setCopiedLogs(true);
-    window.setTimeout(() => setCopiedLogs(false), 1600);
-  }
-
-  return (
-    <details className="mb-3 border-y border-border/70 py-2" open={isRunning || Boolean(trace.length)}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-1 text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">
-        <span className="flex items-center gap-2">
-          {isRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-          Worked for {formatElapsed(elapsedMs)}
-          <ChevronDown className="h-3.5 w-3.5" />
-        </span>
-        <span className="flex shrink-0 items-center gap-2">
-          {trace.length} events
-          <button
-            type="button"
-            aria-label="Copy pipeline logs"
-            title={copiedLogs ? "Pipeline logs copied" : "Copy pipeline logs"}
-            onClick={copyPipelineLogs}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {copiedLogs ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Clipboard className="h-3.5 w-3.5" />}
-          </button>
-        </span>
-      </summary>
-      <div className="mt-2 max-h-80 overflow-y-auto pr-1 text-xs">
-        {groups.length ? (
-          <div className="divide-y divide-border/60">
-            {groups.map((group) => (
-              <details
-                key={group.stage}
-                className="group py-2"
-                open={group.status === "running" || group.status === "warning" ? true : undefined}
-              >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <ProgressStatusIcon status={group.status} />
-                    <span className="font-medium text-foreground">{traceStageLabel(group.stage)}</span>
-                    {group.detail ? <span className="truncate text-muted-foreground">{group.detail}</span> : null}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
-                    {group.items.length} step{group.items.length === 1 ? "" : "s"}
-                    <ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" />
-                  </span>
-                </summary>
-                <div className="mt-2 space-y-2 border-l border-border/70 pl-5">
-                  {group.items.map((item) => (
-                    <div key={item.id} className="min-w-0">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-start gap-2">
-                          <ProgressStatusIcon status={item.status} />
-                          <div className="min-w-0">
-                            <div className="truncate font-medium text-foreground">{item.title}</div>
-                            {item.detail ? <div className="mt-0.5 text-muted-foreground">{item.detail}</div> : null}
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-muted-foreground">{formatElapsed(item.elapsedMs)}</div>
-                      </div>
-                      <TraceDetails item={item} />
-                    </div>
-                  ))}
-                </div>
-              </details>
-            ))}
-          </div>
-        ) : (
-          <div className="py-2 text-muted-foreground">Waiting for the first pipeline event...</div>
-        )}
-      </div>
-    </details>
-  );
-}
-
-function TraceDetails({ item }: { item: SearchTraceItem }) {
-  const [open, setOpen] = useState(false);
-  if (item.input === undefined && item.output === undefined && item.meta === undefined) return null;
-
-  return (
-    <details className="mt-1 pl-5" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer select-none text-muted-foreground">Details</summary>
-      {open ? (
-        <div className="mt-2 grid gap-2">
-          {item.input !== undefined ? <TraceBlock label="Sent" value={item.input} /> : null}
-          {item.output !== undefined ? <TraceBlock label="Received" value={item.output} /> : null}
-          {item.meta !== undefined ? <TraceBlock label="Meta" value={item.meta} /> : null}
-        </div>
-      ) : null}
-    </details>
-  );
-}
-
-function TraceBlock({ label, value }: { label: string; value: unknown }) {
-  return (
-    <div>
-      <div className="mb-1 font-medium text-foreground">{label}</div>
-      <pre className="max-h-40 overflow-auto whitespace-pre-wrap border-l border-border/70 pl-2 font-mono text-[11px] leading-5 text-muted-foreground">
-        {formatTraceValue(value)}
-      </pre>
-    </div>
-  );
-}
-
 type InboxWorkspaceProps = {
   campaign?: Campaign;
   latestRun?: SearchRun;
   opportunityScope: "campaign" | "run" | "new";
   searchRunCount: number;
+  searchCheckCount: number;
+  savedSearches: SavedSearchGroup[];
+  selectedSavedSearch?: SavedSearchGroup;
+  savedSearchPrompts: string[];
   opportunities: Opportunity[];
   totalOpportunityCount: number;
   sourceOptions: string[];
@@ -4333,27 +3387,25 @@ type InboxWorkspaceProps = {
   linkUsedToday: boolean;
   prompt: string;
   composerFocusNonce: number;
-  submittedPrompt: string;
   setPrompt: (value: string) => void;
   isRunning: boolean;
   isAnotherSearchRunning: boolean;
   runStatus: string;
   searchIssue: string;
-  searchSteps: SearchProgressStep[];
   searchTrace: SearchTraceItem[];
   draftingOpportunityCounts: Record<string, number>;
   draftErrors: Record<string, string>;
   settings: AppSettings;
-  codexModels: string[];
-  openCodeModels: string[];
-  openCodeStatus: string;
-  ollamaModels: string[];
-  ollamaStatus: string;
   onUpdateSettings: (settings: Partial<AppSettings>) => void;
   onUpdateCampaign: (campaign: Campaign) => void;
+  onGenerateSearchSuggestions: () => void;
+  isGeneratingSearchSuggestions: boolean;
+  searchSuggestionIssue: string;
   onSubmit: (event: FormEvent) => void;
   onRetrySearch: () => void;
-  onBroadenSearch: () => void;
+  onSyncCampaignSearches: () => void;
+  onEditCampaign: () => void;
+  onSelectSavedSearch: (searchId: string) => void;
   onReview: (opportunity: Opportunity) => void;
   onNoLink: (opportunity: Opportunity) => void;
   onDraftMode: (opportunity: Opportunity, mode: DraftMode) => void;
@@ -4378,6 +3430,10 @@ function InboxWorkspace({
   latestRun,
   opportunityScope,
   searchRunCount,
+  searchCheckCount,
+  savedSearches,
+  selectedSavedSearch,
+  savedSearchPrompts,
   opportunities,
   totalOpportunityCount,
   sourceOptions,
@@ -4399,7 +3455,6 @@ function InboxWorkspace({
   linkUsedToday,
   prompt,
   composerFocusNonce,
-  submittedPrompt,
   setPrompt,
   isRunning,
   isAnotherSearchRunning,
@@ -4409,16 +3464,16 @@ function InboxWorkspace({
   draftingOpportunityCounts,
   draftErrors,
   settings,
-  codexModels,
-  openCodeModels,
-  openCodeStatus,
-  ollamaModels,
-  ollamaStatus,
   onUpdateSettings,
   onUpdateCampaign,
+  onGenerateSearchSuggestions,
+  isGeneratingSearchSuggestions,
+  searchSuggestionIssue,
   onSubmit,
   onRetrySearch,
-  onBroadenSearch,
+  onSyncCampaignSearches,
+  onEditCampaign,
+  onSelectSavedSearch,
   onReview,
   onNoLink,
   onDraftMode,
@@ -4443,21 +3498,26 @@ function InboxWorkspace({
   const [rightPaneWidth, setRightPaneWidth] = useState(640);
   const countsTooltipHandle = useMemo(() => createTooltipHandle(), []);
   const countsTooltipTriggerId = "opportunity-counts-tooltip-trigger";
-  const scopeLabel =
-    opportunityScope === "new" ? "New search" : opportunityScope === "campaign" ? "Campaign inbox" : "Search run";
+  const breadcrumbItems =
+    opportunityScope === "run"
+      ? ["Inbox", latestRun?.originalPrompt || "Saved search"]
+      : opportunityScope === "new"
+        ? ["New search"]
+        : ["Inbox"];
   const scopeDescription =
     opportunityScope === "new"
       ? "No previous results are shown here. Run this search to fill this view."
       : opportunityScope === "campaign"
-      ? `${totalOpportunityCount} unique saved opportunit${totalOpportunityCount === 1 ? "y" : "ies"} across ${searchRunCount} run${
-          searchRunCount === 1 ? "" : "s"
+      ? `${totalOpportunityCount} unique saved opportunit${totalOpportunityCount === 1 ? "y" : "ies"} across ${searchRunCount} saved search${
+          searchRunCount === 1 ? "" : "es"
         }`
-      : latestRun?.originalPrompt || "Selected search run";
+      : latestRun?.originalPrompt || "Selected saved search";
   const activeStatus = isRunning
     ? runStatus
     : isAnotherSearchRunning
       ? "Another search is running"
       : searchIssue || scopeDescription;
+  const isNewSearchView = opportunityScope === "new";
 
   function beginInboxResize(event: PointerEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -4503,21 +3563,95 @@ function InboxWorkspace({
     countsTooltipHandle.close();
   }
 
+  function useSearchRecommendation(query: string) {
+    setPrompt(query);
+    window.requestAnimationFrame(() => composerRef.current?.focus());
+  }
+
+  function renderSearchComposer() {
+    return (
+      <form
+        onSubmit={onSubmit}
+        className="flex min-h-full items-start justify-center p-5 pt-12"
+      >
+        <div className="w-full max-w-[760px]">
+          <div className="mb-3 text-xs leading-5 text-muted-foreground">{activeStatus}</div>
+          {searchIssue || isRunning || searchTrace.length ? (
+            <div className="mb-3">
+              {searchIssue ? (
+                <div className="mb-2 flex items-start gap-2 border-l border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span className="leading-5">{searchIssue}</span>
+                </div>
+              ) : null}
+              <AgentTracePanel trace={searchTrace} isRunning={isRunning} onCopyText={copyTextWithFallback} />
+            </div>
+          ) : null}
+          <WorkbenchComposer
+            textareaRef={composerRef}
+            value={prompt}
+            onChange={setPrompt}
+            placeholder='Optional: narrow this campaign, or paste a Reddit/HN/SO URL. Example: "nursing salary uk"'
+            textareaClassName="max-h-40 min-h-14"
+            leftControls={
+              <>
+                <ComposerSourceMenu campaign={campaign} onUpdateCampaign={onUpdateCampaign} />
+                <ComposerSearchOptionsMenu settings={settings} onUpdateSettings={onUpdateSettings} />
+              </>
+            }
+            rightControls={
+              <Button
+                type="submit"
+                disabled={isRunning || isAnotherSearchRunning || !campaign?.enabled}
+                className="h-9 shrink-0 rounded-full px-3"
+                title={
+                  isAnotherSearchRunning
+                    ? "Wait for the current search to finish"
+                    : prompt.trim()
+                      ? "Search this prompt"
+                      : "Check latest for this campaign"
+                }
+              >
+                {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
+                <span>
+                  {isRunning
+                    ? "Searching"
+                    : isAnotherSearchRunning
+                      ? "Wait"
+                      : prompt.trim()
+                        ? "Run prompt"
+                        : "Check latest"}
+                </span>
+              </Button>
+            }
+          />
+          <SearchRecommendations
+            campaign={campaign}
+            existingPrompts={savedSearchPrompts}
+            currentPrompt={prompt}
+            disabled={isRunning || isAnotherSearchRunning}
+            isGenerating={isGeneratingSearchSuggestions}
+            error={searchSuggestionIssue}
+            onSelect={useSearchRecommendation}
+            onGenerateMore={onGenerateSearchSuggestions}
+          />
+        </div>
+      </form>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
-      <SiteHeader
+      <BreadcrumbHeader
         title={campaign ? campaign.name : "Outreach Workbench"}
-        description={scopeLabel}
-        crumbIcon={
+        breadcrumbs={breadcrumbItems}
+        icon={
           campaign ? (
             <CampaignIconAvatar campaign={campaign} size="sm" className="h-5 w-5 rounded-sm" />
           ) : undefined
         }
         action={
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" onClick={onCloseDetail}>
-              Research
-            </Button>
             {campaign?.enabled ? <Badge tone="success">Active</Badge> : <Badge tone="warning">Disabled</Badge>}
           </div>
         }
@@ -4528,10 +3662,15 @@ function InboxWorkspace({
       <div
         ref={inboxGridRef}
         className="grid min-h-0 flex-1 overflow-hidden"
-        style={{ gridTemplateColumns: `minmax(320px, 1fr) 1px minmax(420px, ${rightPaneWidth}px)` }}
+        style={{
+          gridTemplateColumns: isNewSearchView
+            ? "minmax(0, 1fr)"
+            : `minmax(320px, 1fr) 1px minmax(420px, ${rightPaneWidth}px)`,
+        }}
       >
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-bl-xl bg-white">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            {!isNewSearchView ? (
             <div className="shrink-0 border-b bg-white px-4 py-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-3">
@@ -4580,19 +3719,26 @@ function InboxWorkspace({
                     type="button"
                     size="icon"
                     variant="outline"
-                    aria-label="Check latest opportunities"
-                    title="Check latest using the latest search prompt. Adds only new unseen thread URLs."
+                    aria-label={isRunning ? "Checking latest opportunities" : "Check latest opportunities"}
+                    title={
+                      isRunning
+                        ? "Checking latest opportunities..."
+                        : "Check latest using the latest search prompt. Adds only new unseen thread URLs."
+                    }
                     disabled={isRunning || isAnotherSearchRunning || !latestRun?.originalPrompt}
                     onClick={onRetrySearch}
                   >
-                    <RefreshCcw className="h-4 w-4" />
+                    {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
                   </Button>
                 </div>
               </div>
             </div>
+            ) : null}
 
             <div className="scrollbar-soft min-h-0 flex-1 overflow-y-auto">
-              {opportunities.length === 0 ? (
+              {isNewSearchView ? (
+                renderSearchComposer()
+              ) : opportunities.length === 0 ? (
                 <div className="grid h-full place-items-center px-6 text-center">
                   <div className="max-w-sm">
                     <div className="text-sm font-medium">No opportunities in this view</div>
@@ -4623,7 +3769,7 @@ function InboxWorkspace({
                         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                           <SourceIcon source={opportunity.source} />
                           <span className="min-w-0 truncate font-medium">{opportunity.title}</span>
-                          <DotMetric label={opportunity.riskLabel} dotClassName={riskDotClass(opportunity.riskLabel)} />
+                          <RiskDotMetric label={opportunity.riskLabel} />
                           {opportunity.status !== "new" ? (
                             <DotMetric label={statusLabel(opportunity.status)} dotClassName={statusDotClass(opportunity.status)} />
                           ) : null}
@@ -4714,356 +3860,60 @@ function InboxWorkspace({
 
         </section>
 
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          title="Resize columns"
-          className="relative z-10 cursor-col-resize bg-border/80 transition-colors hover:bg-ring"
-          onPointerDown={beginInboxResize}
-        />
-
-        <aside className="scrollbar-soft min-h-0 overflow-y-auto bg-white/65">
-          {selectedOpportunity ? (
-            <ThreadDetail
-              opportunity={selectedOpportunity}
-              content={selectedSnapshot?.content}
-              draft={selectedDraft}
-              isDrafting={Boolean(draftingOpportunityCounts[selectedOpportunity.id])}
-              draftError={draftErrors[selectedOpportunity.id]}
-              urlSeen={urlSeen}
-              duplicateWording={duplicateWording}
-              linkUsedToday={linkUsedToday}
-              onDraftMode={(mode) => onDraftMode(selectedOpportunity, mode)}
-              onApprove={() => selectedDraft && onApproveDraft(selectedDraft)}
-              onUpdateDraft={(draftText) => selectedDraft && onUpdateDraft(selectedDraft, draftText)}
-              onManualPosted={() => selectedDraft && onManualPosted(selectedDraft)}
-              onCopyUrl={() => onCopyUrl(selectedOpportunity)}
-              onCopy={() => selectedDraft && onCopyDraft(selectedDraft)}
-              onCopyPayload={(mode) => onCopyPayload(selectedOpportunity, mode)}
-              onPrepareReply={() => onPrepareReply(selectedOpportunity)}
-              onOpen={() => onOpen(selectedOpportunity)}
-              onClose={onCloseDetail}
-              openLabel={openLabel === "Copy URL" ? "Copy thread URL" : "Open in browser"}
-            />
-          ) : (
-            <form onSubmit={onSubmit} className="flex min-h-full items-center justify-center p-5">
-              <div className="w-full max-w-[760px]">
-                <div className="mb-3 text-xs leading-5 text-muted-foreground">{activeStatus}</div>
-                {searchIssue || isRunning || searchTrace.length ? (
-                  <div className="mb-3">
-                    {searchIssue ? (
-                      <div className="mb-2 flex items-start gap-2 border-l border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span className="leading-5">{searchIssue}</span>
-                      </div>
-                    ) : null}
-                    <AgentTracePanel trace={searchTrace} isRunning={isRunning} />
-                  </div>
-                ) : null}
-                <div className="mb-3 flex justify-end">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={isRunning || isAnotherSearchRunning || !latestRun?.originalPrompt}
-                    onClick={onBroadenSearch}
-                  >
-                    <Search className="h-4 w-4" />
-                    Find related
-                  </Button>
-                </div>
-                <div className="rounded-2xl bg-card shadow-shell ring-1 ring-border/80">
-                  <Textarea
-                    ref={composerRef}
-                    value={prompt}
-                    onChange={(event) => setPrompt(event.target.value)}
-                    placeholder='Optional: narrow this campaign, or paste a Reddit/HN/SO URL. Example: "nursing salary uk"'
-                    className="max-h-40 min-h-14 border-0 bg-transparent px-4 py-3 shadow-none focus-visible:ring-0"
-                  />
-                  <div className="flex items-center justify-between gap-2 px-2 pb-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <ComposerProviderMenu
-                        settings={settings}
-                        codexModels={codexModels}
-                        openCodeModels={openCodeModels}
-                        openCodeStatus={openCodeStatus}
-                        ollamaModels={ollamaModels}
-                        ollamaStatus={ollamaStatus}
-                        onUpdateSettings={onUpdateSettings}
-                      />
-                      <ComposerSourceMenu campaign={campaign} onUpdateCampaign={onUpdateCampaign} />
-                      <ComposerSearchOptionsMenu settings={settings} onUpdateSettings={onUpdateSettings} />
-                    </div>
-
-                    <Button
-                      type="submit"
-                      disabled={isRunning || isAnotherSearchRunning || !campaign?.enabled}
-                      className="h-9 shrink-0 rounded-full px-3"
-                      title={
-                        isAnotherSearchRunning
-                          ? "Wait for the current search to finish"
-                          : prompt.trim()
-                            ? "Search this prompt"
-                            : "Check latest for this campaign"
-                      }
-                    >
-                      {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
-                      <span>
-                        {isRunning
-                          ? "Searching"
-                          : isAnotherSearchRunning
-                            ? "Wait"
-                            : prompt.trim()
-                              ? "Run prompt"
-                              : "Check latest"}
-                      </span>
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </form>
-          )}
-        </aside>
-      </div>
-    </div>
-  );
-}
-
-function ThreadDetail({
-  opportunity,
-  content,
-  draft,
-  isDrafting,
-  draftError,
-  urlSeen,
-  duplicateWording,
-  linkUsedToday,
-  onDraftMode,
-  onApprove,
-  onUpdateDraft,
-  onManualPosted,
-  onCopyUrl,
-  onCopy,
-  onCopyPayload,
-  onPrepareReply,
-  onOpen,
-  onClose,
-  openLabel,
-}: {
-  opportunity: Opportunity;
-  content?: string;
-  draft?: Draft;
-  isDrafting: boolean;
-  draftError?: string;
-  urlSeen: boolean;
-  duplicateWording: boolean;
-  linkUsedToday: boolean;
-  onDraftMode: (mode: DraftMode) => void;
-  onApprove: () => void;
-  onUpdateDraft: (draftText: string) => void;
-  onManualPosted: () => void;
-  onCopyUrl: () => void;
-  onCopy: () => void;
-  onCopyPayload: (mode: DraftMode) => void | Promise<void>;
-  onPrepareReply: () => void;
-  onOpen: () => void;
-  onClose: () => void;
-  openLabel: string;
-}) {
-  const threadAlerts = [
-    urlSeen ? "URL already appears in history" : "",
-    duplicateWording ? "Draft wording looks similar to previous wording" : "",
-    linkUsedToday ? "A campaign link has already been used today" : "",
-    opportunity.riskLabel === "high" ? "High risk thread: use manual review or no-link reply" : "",
-  ].filter(Boolean);
-  const [selectedDraftMode, setSelectedDraftMode] = useState<DraftMode>("helpful");
-  const [payloadCopied, setPayloadCopied] = useState(false);
-  const selectedDraftOption = draftModeOptions.find((option) => option.mode === selectedDraftMode) || draftModeOptions[0];
-  const canCopyPayload = selectedDraftMode === "helpful" || Boolean(draft?.draftText);
-
-  useEffect(() => {
-    setSelectedDraftMode("helpful");
-    setPayloadCopied(false);
-  }, [opportunity.id]);
-
-  async function copySelectedPayload() {
-    if (!canCopyPayload) return;
-    await onCopyPayload(selectedDraftMode);
-    setPayloadCopied(true);
-    window.setTimeout(() => setPayloadCopied(false), 1600);
-  }
-
-  return (
-    <div className="p-5">
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold leading-6">{opportunity.title}</h2>
-          <p className="mt-1 break-all text-xs text-muted-foreground">{opportunity.url}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={onOpen}>
-              <ExternalLink className="h-4 w-4" />
-              Open thread URL
-            </Button>
-            <Button variant="outline" size="sm" onClick={onCopyUrl}>
-              <Clipboard className="h-4 w-4" />
-              Copy URL
-            </Button>
-            <Button size="sm" onClick={onPrepareReply}>
-              <ExternalLink className="h-4 w-4" />
-              Prepare manual reply
-            </Button>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone={riskTone(opportunity.riskLabel)}>{opportunity.riskLabel}</Badge>
-          <Button variant="ghost" size="icon" title="Hide thread detail" onClick={onClose}>
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-
-      <div className="mb-4 grid grid-cols-2 gap-2">
-        <MetricPill label="Source" value={opportunity.source} />
-        <MetricPill label="Community" value={opportunity.community} />
-        <MetricPill label="Fit" value={opportunity.fitScore} />
-        <MetricPill label="Activity" value={opportunity.activityLabel} />
-      </div>
-
-      {threadAlerts.length ? (
-        <div className="mb-4 grid gap-2">
-          {threadAlerts.map((alert) => (
+        {!isNewSearchView ? (
+          <>
             <div
-              key={alert}
-              className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
-            >
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span className="leading-5">{alert}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="grid gap-4 text-sm">
-        <div>
-          <div className="mb-1 font-medium">Summary</div>
-          <p className="leading-6 text-muted-foreground">{opportunity.summary}</p>
-        </div>
-        <div>
-          <div className="mb-1 font-medium">Match reason</div>
-          <p className="leading-6 text-muted-foreground">{opportunity.matchReason}</p>
-        </div>
-        <div>
-          <div className="mb-1 font-medium">Suggested action</div>
-          <p className="leading-6 text-muted-foreground">{opportunity.suggestedAction}</p>
-        </div>
-        {content ? (
-          <div>
-            <div className="mb-1 font-medium">Thread snapshot</div>
-            <p className="rounded-md border bg-muted/40 p-3 text-sm leading-6 text-muted-foreground">{content}</p>
-          </div>
-        ) : null}
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <div className="flex items-center gap-2 font-medium">
-              Draft reply
-              {isDrafting ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
-            </div>
-            <Badge tone={draftError ? "destructive" : isDrafting ? "warning" : draft ? statusTone(draft.status) : "muted"}>
-              {draftError ? "draft failed" : isDrafting ? "drafting" : draft?.status || "not drafted"}
-            </Badge>
-          </div>
-          {draftError ? (
-            <div className="mb-2 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span className="leading-5">
-                <span className="font-medium">Draft generation failed. </span>
-                {draftError}
-              </span>
-            </div>
-          ) : null}
-          <div className="rounded-2xl bg-card shadow-shell ring-1 ring-border/80">
-            <Textarea
-              readOnly={!draft}
-              value={
-                isDrafting
-                  ? "Drafting a reply..."
-                  : draft?.draftText || "Choose a reply style, then regenerate a draft."
-              }
-              onChange={(event) => onUpdateDraft(event.target.value)}
-              className="min-h-44 border-0 bg-transparent px-4 py-3 leading-6 shadow-none focus-visible:ring-0"
+              role="separator"
+              aria-orientation="vertical"
+              title="Resize columns"
+              className="relative z-10 cursor-col-resize bg-border/80 transition-colors hover:bg-ring"
+              onPointerDown={beginInboxResize}
             />
-            <div className="flex items-center justify-between gap-2 px-2 pb-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <ComposerDropdown
-                  ariaLabel="Draft reply style"
-                  value={selectedDraftMode}
-                  options={draftModeOptions.map((option) => option.mode)}
-                  icon={<MessageSquareText className="h-4 w-4" />}
-                  onChange={setSelectedDraftMode}
-                  getLabel={draftModeLabel}
-                  disabled={isDrafting}
-                  className="h-8 max-w-none text-foreground"
-                />
-                <span className="hidden min-w-0 max-w-[240px] truncate text-xs text-muted-foreground sm:block">
-                  {selectedDraftOption.instruction || "Create a helpful reply"}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  disabled={isDrafting || !canCopyPayload}
-                  className="h-8 w-8"
-                  title={canCopyPayload ? "Copy LLM payload" : "Generate a draft before copying this rewrite payload"}
-                  aria-label="Copy LLM payload"
-                  onClick={copySelectedPayload}
-                >
-                  {payloadCopied ? <Check className="h-4 w-4 text-emerald-600" /> : <Bug className="h-4 w-4" />}
-                </Button>
-                <Button
-                  type="button"
-                  variant="default"
-                  size="icon"
-                  disabled={isDrafting}
-                  className="h-9 w-9 rounded-full"
-                  title={`Regenerate ${selectedDraftOption.label.toLowerCase()} draft`}
-                  aria-label={`Regenerate ${selectedDraftOption.label.toLowerCase()} draft`}
-                  onClick={() => onDraftMode(selectedDraftMode)}
-                >
-                  {isDrafting ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button variant="outline" onClick={onApprove} disabled={!draft || isDrafting}>
-          <Check className="h-4 w-4" />
-          Approve draft
-        </Button>
-        <Button variant="outline" onClick={onCopy} disabled={!draft || isDrafting}>
-          <Clipboard className="h-4 w-4" />
-          Copy draft
-        </Button>
-        <Button variant="outline" onClick={onCopyUrl}>
-          <Clipboard className="h-4 w-4" />
-          Copy URL
-        </Button>
-        <Button onClick={onPrepareReply}>
-          <ExternalLink className="h-4 w-4" />
-          Prepare manual reply
-        </Button>
-        <Button variant="outline" onClick={onManualPosted} disabled={!draft || isDrafting}>
-          <Check className="h-4 w-4" />
-          Mark manually posted
-        </Button>
-        <Button variant="outline" onClick={onOpen}>
-          <ExternalLink className="h-4 w-4" />
-          {openLabel}
-        </Button>
+            <aside className="scrollbar-soft min-h-0 overflow-y-auto bg-white/65">
+              {selectedOpportunity ? (
+                <ThreadDetail
+                  opportunity={selectedOpportunity}
+                  content={selectedSnapshot?.content}
+                  draft={selectedDraft}
+                  isDrafting={Boolean(draftingOpportunityCounts[selectedOpportunity.id])}
+                  draftError={draftErrors[selectedOpportunity.id]}
+                  urlSeen={urlSeen}
+                  duplicateWording={duplicateWording}
+                  linkUsedToday={linkUsedToday}
+                  onDraftMode={(mode) => onDraftMode(selectedOpportunity, mode)}
+                  onApprove={() => selectedDraft && onApproveDraft(selectedDraft)}
+                  onUpdateDraft={(draftText) => selectedDraft && onUpdateDraft(selectedDraft, draftText)}
+                  onManualPosted={() => selectedDraft && onManualPosted(selectedDraft)}
+                  onCopyUrl={() => onCopyUrl(selectedOpportunity)}
+                  onCopy={() => selectedDraft && onCopyDraft(selectedDraft)}
+                  onCopyPayload={(mode) => onCopyPayload(selectedOpportunity, mode)}
+                  onPrepareReply={() => onPrepareReply(selectedOpportunity)}
+                  onOpen={() => onOpen(selectedOpportunity)}
+                  onClose={onCloseDetail}
+                  openLabel={openLabel === "Copy URL" ? "Copy thread URL" : "Open in browser"}
+                />
+              ) : (
+                <SearchOverviewPanel
+                  campaign={campaign}
+                  latestRun={latestRun}
+                  savedSearch={selectedSavedSearch}
+                  scope={opportunityScope === "run" ? "saved-search" : "campaign"}
+                  visibleCount={opportunities.length}
+                  totalCount={totalOpportunityCount}
+                  savedSearches={savedSearches}
+                  checkCount={searchCheckCount}
+                  isSyncing={isRunning}
+                  syncDisabled={isRunning || isAnotherSearchRunning || !latestRun?.originalPrompt}
+                  onSyncSearch={onRetrySearch}
+                  onSyncCampaign={onSyncCampaignSearches}
+                  onEditCampaign={onEditCampaign}
+                  onSelectSavedSearch={onSelectSavedSearch}
+                />
+              )}
+            </aside>
+          </>
+        ) : null}
       </div>
     </div>
   );
@@ -5087,12 +3937,6 @@ function CampaignsScreen({
   isAssistantRunning,
   sourceTargetAssistantSource,
   providerName,
-  settings,
-  codexModels,
-  openCodeModels,
-  openCodeStatus,
-  ollamaModels,
-  ollamaStatus,
   onAssistantBriefChange,
   onFillWithAgent,
   onFillNewCampaignWithAgent,
@@ -5108,7 +3952,6 @@ function CampaignsScreen({
   onNewCampaignDescription,
   onSubmitCreate,
   onCancelCreate,
-  onUpdateSettings,
   onSectionChange,
   onUpdate,
   onDelete,
@@ -5130,12 +3973,6 @@ function CampaignsScreen({
   isAssistantRunning: boolean;
   sourceTargetAssistantSource?: SearchSource;
   providerName: string;
-  settings: AppSettings;
-  codexModels: string[];
-  openCodeModels: string[];
-  openCodeStatus: string;
-  ollamaModels: string[];
-  ollamaStatus: string;
   onAssistantBriefChange: (value: string) => void;
   onFillWithAgent: (campaign: Campaign, brief: string) => void;
   onFillNewCampaignWithAgent: (brief: string) => void;
@@ -5151,7 +3988,6 @@ function CampaignsScreen({
   onNewCampaignDescription: (value: string) => void;
   onSubmitCreate: () => void;
   onCancelCreate: () => void;
-  onUpdateSettings: (settings: Partial<AppSettings>) => void;
   onSectionChange: (section: CampaignFormTab) => void;
   onUpdate: (campaign: Campaign) => void;
   onDelete: (id: string) => void;
@@ -5179,13 +4015,6 @@ function CampaignsScreen({
         brief={assistantBrief}
         status={assistantStatus}
         isAssistantRunning={isAssistantRunning}
-        providerName={providerName}
-        settings={settings}
-        codexModels={codexModels}
-        openCodeModels={openCodeModels}
-        openCodeStatus={openCodeStatus}
-        ollamaModels={ollamaModels}
-        ollamaStatus={ollamaStatus}
         onStep={onNewCampaignStep}
         onCampaign={onNewCampaignDraft}
         onName={onNewCampaignName}
@@ -5194,7 +4023,6 @@ function CampaignsScreen({
         onFillAll={onFillNewCampaignWithAgent}
         onSubmit={onSubmitCreate}
         onCancel={onCancelCreate}
-        onUpdateSettings={onUpdateSettings}
       />
     );
   }
@@ -5292,18 +4120,17 @@ function CampaignListScreen({
   onSelectSearchRun: (campaignId: string, runId: string) => void;
 }) {
   const activeCount = campaigns.filter((campaign) => campaign.enabled).length;
-  const runsByCampaign = useMemo(() => {
-    const grouped = new Map<string, SearchRun[]>();
-    searchRuns.forEach((run) => {
-      const runs = grouped.get(run.campaignId) || [];
-      runs.push(run);
-      grouped.set(run.campaignId, runs);
-    });
-    for (const runs of grouped.values()) {
-      runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const savedSearchesByCampaign = useMemo(() => {
+    const grouped = new Map<string, ReturnType<typeof groupSearchRunsBySavedSearch>>();
+    for (const campaign of campaigns) {
+      grouped.set(
+        campaign.id,
+        groupSearchRunsBySavedSearch(searchRuns.filter((run) => run.campaignId === campaign.id)),
+      );
     }
     return grouped;
-  }, [searchRuns]);
+  }, [campaigns, searchRuns]);
+  const savedSearchCount = Array.from(savedSearchesByCampaign.values()).reduce((total, searches) => total + searches.length, 0);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
@@ -5316,7 +4143,7 @@ function CampaignListScreen({
             <span aria-hidden="true">·</span>
             <span>{activeCount} active</span>
             <span aria-hidden="true">·</span>
-            <span>{searchRuns.length} search{searchRuns.length === 1 ? "" : "es"}</span>
+            <span>{savedSearchCount} saved search{savedSearchCount === 1 ? "" : "es"}</span>
           </>
         }
         action={
@@ -5342,8 +4169,8 @@ function CampaignListScreen({
                   .map((source) => source.label)
                   .join(", ");
                 const targetCount = sourceTargetLabels(campaign).length;
-                const campaignRuns = runsByCampaign.get(campaign.id) || [];
-                const runCount = campaignRuns.length;
+                const campaignSavedSearches = savedSearchesByCampaign.get(campaign.id) || [];
+                const runCount = campaignSavedSearches.length;
 
                 return (
                   <div key={campaign.id} className="min-w-0 overflow-hidden rounded-md border bg-card">
@@ -5374,7 +4201,7 @@ function CampaignListScreen({
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            {runCount} search{runCount === 1 ? "" : "es"}
+                            {runCount} saved search{runCount === 1 ? "" : "es"}
                           </span>
                           {sourceLabels ? (
                             <>
@@ -5396,23 +4223,23 @@ function CampaignListScreen({
                       </Button>
                       </div>
                     </div>
-                    {campaignRuns.length ? (
+                    {campaignSavedSearches.length ? (
                       <div className="mx-4 mb-4 min-w-0 overflow-hidden rounded-md border bg-muted/20 sm:ml-16">
-                        {campaignRuns.map((run, index) => (
+                        {campaignSavedSearches.map((savedSearch, index) => (
                           <button
-                            key={run.id}
+                            key={savedSearch.id}
                             type="button"
-                            title={searchRunLabel(run)}
+                            title={`${formatSearchRunLabel(savedSearch.latestRun)} - ${savedSearch.runs.length} check${savedSearch.runs.length === 1 ? "" : "s"}`}
                             className="grid min-h-10 w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2 border-b px-4 py-3 text-left text-sm transition last:border-b-0 hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => onSelectSearchRun(campaign.id, run.id)}
+                            onClick={() => onSelectSearchRun(campaign.id, savedSearch.id)}
                           >
                             <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                             <span className="min-w-0 flex-1 truncate">
                               <span className="font-medium text-foreground">{index === 0 ? "Latest: " : ""}</span>
-                              {run.originalPrompt || "Campaign search"}
+                              {savedSearch.originalPrompt || "Campaign search"}
                             </span>
                             <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
-                              {run.resultCount} result{run.resultCount === 1 ? "" : "s"}
+                              {savedSearch.resultCount} result{savedSearch.resultCount === 1 ? "" : "s"}
                             </span>
                             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                           </button>
@@ -5449,13 +4276,6 @@ function CampaignCreatePanel({
   brief,
   status,
   isAssistantRunning,
-  providerName,
-  settings,
-  codexModels,
-  openCodeModels,
-  openCodeStatus,
-  ollamaModels,
-  ollamaStatus,
   onStep,
   onCampaign,
   onName,
@@ -5464,7 +4284,6 @@ function CampaignCreatePanel({
   onFillAll,
   onSubmit,
   onCancel,
-  onUpdateSettings,
 }: {
   step: CampaignCreateStep;
   campaign: Campaign;
@@ -5475,13 +4294,6 @@ function CampaignCreatePanel({
   brief: string;
   status: string;
   isAssistantRunning: boolean;
-  providerName: string;
-  settings: AppSettings;
-  codexModels: string[];
-  openCodeModels: string[];
-  openCodeStatus: string;
-  ollamaModels: string[];
-  ollamaStatus: string;
   onStep: (step: CampaignCreateStep) => void;
   onCampaign: (campaign: Campaign) => void;
   onName: (value: string) => void;
@@ -5490,7 +4302,6 @@ function CampaignCreatePanel({
   onFillAll: (brief: string) => void;
   onSubmit: () => void;
   onCancel: () => void;
-  onUpdateSettings: (settings: Partial<AppSettings>) => void;
 }) {
   const stepIndex = Math.max(campaignCreateSteps.findIndex((item) => item.id === step), 0);
   const patch = (changes: Partial<Campaign>) => onCampaign({ ...campaign, ...changes });
@@ -5568,31 +4379,23 @@ function CampaignCreatePanel({
                   Tell us about the audience, topic, goal, or paste a website URL.
                 </p>
               </div>
-              <div className="rounded-2xl bg-card shadow-shell ring-1 ring-border/80">
-                <Textarea
-                  autoFocus
-                  value={brief}
-                  onChange={(event) => onBrief(event.target.value)}
-                  placeholder='Tell us about your campaign, or paste a URL. Example: "Find UK nurses asking about Band 5 take-home pay"'
-                  className="max-h-44 min-h-32 resize-none border-0 bg-transparent px-4 py-4 shadow-none focus-visible:ring-0"
-                  disabled={isAssistantRunning}
-                />
-                <div className="flex flex-col gap-2 border-t px-2 py-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <WorkbenchComposer
+                autoFocus
+                value={brief}
+                onChange={onBrief}
+                placeholder='Tell us about your campaign, or paste a URL. Example: "Find UK nurses asking about Band 5 take-home pay"'
+                disabled={isAssistantRunning}
+                textareaClassName="max-h-44 min-h-32 resize-none py-4"
+                footerClassName="flex-col gap-2 border-t py-2 sm:flex-row sm:items-center"
+                leftControls={
+                  <>
                     <Button type="button" variant="ghost" size="icon" title="Add context" className="h-8 w-8">
                       <Plus className="h-4 w-4" />
                     </Button>
-                    <ComposerProviderMenu
-                      settings={settings}
-                      codexModels={codexModels}
-                      openCodeModels={openCodeModels}
-                      openCodeStatus={openCodeStatus}
-                      ollamaModels={ollamaModels}
-                      ollamaStatus={ollamaStatus}
-                      onUpdateSettings={onUpdateSettings}
-                    />
-                  </div>
-                  <div className="flex items-center justify-end gap-2">
+                  </>
+                }
+                rightControls={
+                  <>
                     <Loader2 className={cn("h-4 w-4 text-muted-foreground", isAssistantRunning && "animate-spin")} />
                     <Button type="button" variant="ghost" onClick={goNext}>
                       Next
@@ -5608,9 +4411,9 @@ function CampaignCreatePanel({
                       {isAssistantRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
                       {isAssistantRunning ? "Filling..." : "Fill all"}
                     </Button>
-                  </div>
-                </div>
-              </div>
+                  </>
+                }
+              />
               {status ? <p className="mt-3 text-center text-sm text-muted-foreground">{status}</p> : null}
             </div>
           </div>
@@ -6099,17 +4902,20 @@ function CampaignForm({
             onFillWithAgent(campaign, assistantBrief);
           }}
         >
-            <Textarea
-              className="min-h-20"
+          <WorkbenchComposer
               value={assistantBrief}
-              onChange={(event) => onAssistantBriefChange(event.target.value)}
+            onChange={onAssistantBriefChange}
               placeholder="Describe what this campaign should find..."
               disabled={isAssistantRunning}
-            />
-          <Button type="submit" className="w-fit justify-self-end" disabled={!assistantBrief.trim() || isAssistantRunning}>
-            {isAssistantRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}
-            {isAssistantRunning ? "Filling..." : "Fill with AI"}
-          </Button>
+            textareaClassName="min-h-20"
+            footerClassName="justify-end"
+            rightControls={
+              <Button type="submit" disabled={!assistantBrief.trim() || isAssistantRunning}>
+                {isAssistantRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}
+                {isAssistantRunning ? "Filling..." : "Fill with AI"}
+              </Button>
+            }
+          />
         </form>
         </SettingsRow>
       </SettingsPanel>

@@ -3,6 +3,7 @@ import type { AppSettings, Campaign, GlobalRule, Opportunity, SearchResult, Thre
 import { campaignSuggestionPrompt, sanitizeCampaignSuggestion } from "../lib/campaignSuggestions";
 import { debugLog, debugWarn } from "../lib/debug";
 import { draftReplyPrompt, rewriteDraftPrompt, type RewriteDraftContext } from "../lib/replyPrompt";
+import { sanitizeSearchSuggestions, searchSuggestionPrompt } from "../lib/searchSuggestions";
 import { searchSourceContext } from "../lib/searchSourceContext";
 import { sourceTargetContext } from "../lib/sourceTargets";
 import { compactText } from "../lib/utils";
@@ -81,6 +82,18 @@ Return JSON only.`,
     );
     const parsed = sanitizeCampaignSuggestion(parseObject(output));
     debugLog("Codex suggestCampaign parsed", parsed);
+    return parsed;
+  }
+
+  async suggestSearches(campaign: Campaign, existingPrompts: string[] = [], count = 8) {
+    const output = await this.run(
+      `${searchSuggestionPrompt(campaign, existingPrompts, count)}
+
+Return JSON only.`,
+      "suggestSearches",
+    );
+    const parsed = sanitizeSearchSuggestions(parseArray(output), existingPrompts);
+    debugLog("Codex suggestSearches parsed", parsed);
     return parsed;
   }
 

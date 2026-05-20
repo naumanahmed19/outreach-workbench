@@ -1,5 +1,6 @@
 import type { Campaign, CampaignFreshnessWindow, CampaignSuggestion, OldThreadBehavior, SearchSource } from "../types";
 import { normalizeWebsiteUrl } from "./campaignIcons";
+import { mergeSearchSuggestions, sanitizeSearchSuggestions } from "./searchSuggestions";
 import { legacyCommunitiesFromSourceTargets, normalizeCampaignSourceTargets } from "./sourceTargets";
 import { uniqueStrings } from "./utils";
 
@@ -57,6 +58,7 @@ export function sanitizeCampaignSuggestion(value: unknown): CampaignSuggestion {
     noLinkFallbackPreference: cleanString(input.noLinkFallbackPreference),
     targetCommunities: cleanStringArray(input.targetCommunities),
     campaignCooldowns: cleanString(input.campaignCooldowns),
+    searchSuggestions: sanitizeSearchSuggestions(input.searchSuggestions),
   };
 }
 
@@ -84,6 +86,9 @@ export function mergeCampaignSuggestion(campaign: Campaign, suggestion: Campaign
     sourceTargets,
     targetCommunities: suggestion.targetCommunities ?? legacyCommunitiesFromSourceTargets(sourceTargets),
     campaignCooldowns: suggestion.campaignCooldowns || campaign.campaignCooldowns,
+    searchSuggestions: suggestion.searchSuggestions?.length
+      ? mergeSearchSuggestions(campaign.searchSuggestions, suggestion.searchSuggestions)
+      : campaign.searchSuggestions,
   };
 }
 
@@ -111,7 +116,8 @@ Fields:
   "tonePreferences": string,
   "noLinkFallbackPreference": string,
   "targetCommunities": string[],
-  "campaignCooldowns": string
+  "campaignCooldowns": string,
+  "searchSuggestions": array of objects with { "query": string, "reason": string, "kind": "core" | "fresh" | "source", "source": optional enabled source }
 }
 
 Guidelines:
@@ -122,6 +128,8 @@ Guidelines:
 - If the user mentions communities, sources, groups, forums, links, or countries, reflect them in sourceTargets.
 - If the user provides a product or website URL, set websiteUrl to the canonical URL and include it in allowedLinks when outreach may link to it.
 - Use sourceTargets for platform-specific places: Reddit subreddits, Stack Overflow tags, Hacker News keywords, Facebook Group names/URLs, or custom forum domains.
+- Add 5 to 8 searchSuggestions that the user could save and re-check later. Make them specific, varied, and grounded in the campaign audience, topics, and sourceTargets.
+- Search suggestion kinds mean: "core" for obvious evergreen searches, "fresh" for latest/new questions, and "source" for community/source-specific searches.
 - If sources are unclear, choose Reddit plus any clearly relevant developer/community source.
 - Choose freshnessWindow based on the campaign: use "day" or "week" for breaking/latest needs, "quarter" for outreach to recent discussions, "year" for evergreen advice, and "all" only for evergreen reference threads.
 - Use oldThreadBehavior "lower_fit_score" by default, "hide" when the user explicitly needs latest posts, "mark_risk_high" for sensitive or fast-changing topics, and "allow_warn" for evergreen templates or examples.

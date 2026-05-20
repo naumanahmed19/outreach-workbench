@@ -2,6 +2,7 @@ import type { LLMProvider } from "./interfaces";
 import type { AppSettings, Campaign, GlobalRule, Opportunity, SearchResult, ThreadSnapshot } from "../types";
 import { campaignSuggestionPrompt, sanitizeCampaignSuggestion } from "../lib/campaignSuggestions";
 import { campaignReplyGuidance, rewriteDraftContextBlock, type RewriteDraftContext } from "../lib/replyPrompt";
+import { sanitizeSearchSuggestions, searchSuggestionPrompt } from "../lib/searchSuggestions";
 import { searchSourceContext, sourceQueryTerms } from "../lib/searchSourceContext";
 import { sourceTargetContext, sourceTargetLabels } from "../lib/sourceTargets";
 import { compactText } from "../lib/utils";
@@ -152,6 +153,15 @@ export class OpenAICompatibleProvider implements LLMProvider {
       0.2,
     );
     return sanitizeCampaignSuggestion(parseJsonObject(content));
+  }
+
+  async suggestSearches(campaign: Campaign, existingPrompts: string[] = [], count = 8) {
+    const content = await this.chat(
+      "You generate saved-search suggestions for one user's local outreach research app. Return strict JSON only.",
+      searchSuggestionPrompt(campaign, existingPrompts, count),
+      0.35,
+    );
+    return sanitizeSearchSuggestions(parseJsonArray(content), existingPrompts);
   }
 
   async enhancePrompt(input: string, campaign: Campaign): Promise<string> {

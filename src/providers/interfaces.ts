@@ -5,6 +5,7 @@ import type {
   GlobalRule,
   Opportunity,
   SearchResult,
+  SearchSuggestion,
   ThreadSnapshot,
 } from "../types";
 import type { RewriteDraftContext } from "../lib/replyPrompt";
@@ -12,6 +13,7 @@ import type { RewriteDraftContext } from "../lib/replyPrompt";
 export interface LLMProvider {
   id: string;
   suggestCampaign(input: string, campaign?: Campaign): Promise<CampaignSuggestion>;
+  suggestSearches(campaign: Campaign, existingPrompts?: string[], count?: number): Promise<SearchSuggestion[]>;
   enhancePrompt(input: string, campaign: Campaign): Promise<string>;
   generateSearchQueries(input: string, campaign: Campaign): Promise<string[]>;
   scoreOpportunity(
