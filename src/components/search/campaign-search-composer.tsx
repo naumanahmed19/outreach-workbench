@@ -39,7 +39,7 @@ export function CampaignSearchComposer({
   isGeneratingSuggestions: boolean;
   suggestionError: string;
   leftControls?: ReactNode;
-  onCopyTraceText: (value: string) => void | Promise<void>;
+  onCopyTraceText: (value: string) => Promise<void>;
   onSelectSuggestion: (query: string) => void;
   onGenerateSuggestions: () => void;
 }) {

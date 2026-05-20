@@ -15,7 +15,6 @@ import { Popover as BasePopover } from "@base-ui-components/react/popover";
 import { Select as BaseSelect } from "@base-ui-components/react/select";
 import {
   Archive,
-  AlertTriangle,
   ArrowUpDown,
   BarChart3,
   Bot,
@@ -63,6 +62,7 @@ import {
 } from "./components/ui/command";
 import { AppSidebar } from "./components/layout/app-sidebar";
 import { BreadcrumbHeader } from "./components/layout/breadcrumb-header";
+import { SectionHeader } from "./components/layout/section-header";
 import {
   SidebarInset,
   SidebarProvider,
@@ -99,9 +99,6 @@ import {
   fallbackCodexModelOptions,
   oldThreadBehaviorOptions,
   providerOptions,
-  ruleActions,
-  ruleSeverities,
-  ruleTypes,
   searchDateRangeOptions,
   searchProviderOptions,
   searchResultLimitOptions,
@@ -119,7 +116,6 @@ import { runAgentPipeline } from "./lib/agentPipeline";
 import { mergeCampaignSuggestion, sanitizeCampaignSuggestion } from "./lib/campaignSuggestions";
 import { normalizeDiscussionUrl } from "./lib/discussionUrls";
 import { draftReplyPrompt, rewriteDraftPrompt } from "./lib/replyPrompt";
-import { evaluateGlobalRules } from "./lib/rules";
 import { groupSearchRunsBySavedSearch, searchRunLabel as formatSearchRunLabel, searchRunSavedSearchId, type SavedSearchGroup } from "./lib/searchRuns";
 import { mergeSearchSuggestions, sanitizeSearchSuggestions } from "./lib/searchSuggestions";
 import {
@@ -138,6 +134,9 @@ import { DesktopBrowserProvider } from "./providers/browserProvider";
 import { createLLMProvider, createSearchProvider } from "./providers/providerFactory";
 import { requestJson } from "./providers/httpClient";
 import { createStorageProvider } from "./storage";
+import { DraftQueueScreen } from "./screens/draft-queue-screen";
+import { GlobalRulesScreen } from "./screens/global-rules-screen";
+import { HistoryScreen } from "./screens/history-screen";
 import type {
   AppSettings,
   AppState,
@@ -159,14 +158,10 @@ import type {
   ResultStatusFilter,
   PipelineProgressEvent,
   ProviderKind,
-  RuleAction,
-  RuleSeverity,
-  RuleType,
   SearchProgressStep,
   SearchRun,
   SearchDateRange,
   SearchTraceItem,
-  SearchResult,
   SearchProviderKind,
   SearchSource,
   SearchSort,
@@ -209,14 +204,6 @@ function upsertById<T extends { id: string }>(items: T[], next: T) {
 
 function removeById<T extends { id: string }>(items: T[], id: string) {
   return items.filter((item) => item.id !== id);
-}
-
-function statusTone(status: string) {
-  if (status === "approved" || status === "copied" || status === "opened" || status === "manual_posted") {
-    return "success";
-  }
-  if (status === "skipped" || status === "archived") return "warning";
-  return "muted";
 }
 
 function statusLabel(status: string) {
@@ -397,12 +384,38 @@ function uniqueCampaignOpportunities(opportunities: Opportunity[]) {
   return Array.from(byUrl.values());
 }
 
+function parseJsonErrorMessage(value: string) {
+  const trimmed = value.trim();
+  const jsonStart = trimmed.indexOf("{");
+  if (jsonStart === -1) return "";
+
+  try {
+    const parsed = JSON.parse(trimmed.slice(jsonStart)) as {
+      error?: { message?: unknown };
+      message?: unknown;
+    };
+    const message = parsed.error?.message || parsed.message;
+    return typeof message === "string" ? message : "";
+  } catch {
+    return "";
+  }
+}
+
+function cleanErrorText(value: string) {
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  const jsonMessage = parseJsonErrorMessage(trimmed);
+  if (!jsonMessage) return trimmed;
+
+  const statusPrefix = trimmed.slice(0, trimmed.indexOf("{")).replace(/:\s*$/, "").trim();
+  return statusPrefix ? `${statusPrefix}: ${jsonMessage}` : jsonMessage;
+}
+
 function errorMessage(error: unknown, fallback = "Provider failed") {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "string") return error;
+  if (error instanceof Error) return cleanErrorText(error.message);
+  if (typeof error === "string") return cleanErrorText(error);
   if (error && typeof error === "object" && "message" in error) {
     const message = (error as { message?: unknown }).message;
-    if (typeof message === "string") return message;
+    if (typeof message === "string") return cleanErrorText(message);
   }
   return fallback;
 }
@@ -440,6 +453,34 @@ function draftProviderErrorMessage(error: unknown, settings: AppSettings) {
   }
   if (/prompt is empty/i.test(raw)) {
     return "Draft generation could not start because the prompt was empty.";
+  }
+  return `${provider}: ${raw}`;
+}
+
+function providerActionErrorMessage(error: unknown, settings: AppSettings, actionLabel: string) {
+  const raw = errorMessage(error, "Provider failed").trim();
+  const provider = providerLabel(settings.provider);
+  const modelMatch = raw.match(/model\s+['"]([^'"]+)['"]\s+not found/i) || raw.match(/model\s+([^\s]+)\s+not found/i);
+  if (modelMatch) {
+    const model = modelMatch[1] || settings.llmModel;
+    return `${provider} model "${model}" was not found. Choose an available model in Settings > Providers, then try ${actionLabel} again.`;
+  }
+  if (/404\s+not found/i.test(raw)) {
+    return `${provider} returned 404 Not Found. Check the provider URL and selected model in Settings > Providers, then try ${actionLabel} again.`;
+  }
+  if (/timed out after\s+(\d+)\s*ms/i.test(raw)) {
+    const timeoutMatch = raw.match(/timed out after\s+(\d+)\s*ms/i);
+    const seconds = timeoutMatch ? Math.round(Number(timeoutMatch[1]) / 1000) : undefined;
+    return `${provider} timed out${seconds ? ` after ${seconds}s` : ""}. Try again, raise Request timeout, or switch to a faster model.`;
+  }
+  if (/unable to start opencode cli/i.test(raw)) {
+    return "Could not start OpenCode CLI. Check that OpenCode is installed, logged in, and available on PATH or OPENCODE_EXECUTABLE.";
+  }
+  if (/unable to start codex cli/i.test(raw)) {
+    return "Could not start Codex CLI. Check that Codex is installed, logged in, and available on PATH or CODEX_EXECUTABLE.";
+  }
+  if (/returned an empty/i.test(raw) || /empty response/i.test(raw) || /empty reply/i.test(raw)) {
+    return `${provider} returned an empty response. Try again, switch model, or shorten the brief.`;
   }
   return `${provider}: ${raw}`;
 }
@@ -1277,29 +1318,6 @@ function ShellButton({
   );
 }
 
-function SectionHeader({
-  title,
-  description,
-  meta,
-  action,
-}: {
-  title: string;
-  description?: string;
-  meta?: ReactNode;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="sticky top-0 z-20 flex min-h-[var(--header-height)] items-center justify-between gap-4 rounded-tl-xl border-b bg-white/95 px-5 py-2.5 backdrop-blur">
-      <div className="min-w-0">
-        <h1 className="truncate text-base font-semibold">{title}</h1>
-        {description ? <p className="mt-0.5 truncate text-sm text-muted-foreground">{description}</p> : null}
-        {meta ? <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">{meta}</div> : null}
-      </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
-    </div>
-  );
-}
-
 function isTauriRuntime() {
   return "__TAURI_INTERNALS__" in window;
 }
@@ -1733,6 +1751,7 @@ export default function App() {
   const [resultSourceFilter, setResultSourceFilter] = useState("all");
   const [selectedSearchRunId, setSelectedSearchRunId] = useState<string>();
   const [pendingSearchRunDelete, setPendingSearchRunDelete] = useState<{ campaignId: string; runId: string }>();
+  const [pendingCampaignDeleteId, setPendingCampaignDeleteId] = useState<string>();
   const selectedSearchRunIdRef = useRef<string>();
   const [runningSearchViewId, setRunningSearchViewId] = useState<string>();
   const [resultRiskFilter, setResultRiskFilter] = useState<ResultRiskFilter>("all");
@@ -2003,6 +2022,23 @@ export default function App() {
     : [];
   const pendingDeleteDraftCount = pendingDeleteOpportunityIds.length
     ? state.drafts.filter((draft) => pendingDeleteOpportunityIds.includes(draft.opportunityId)).length
+    : 0;
+  const pendingDeleteCampaign = pendingCampaignDeleteId
+    ? state.campaigns.find((campaign) => campaign.id === pendingCampaignDeleteId)
+    : undefined;
+  const pendingCampaignDeleteRunCount = pendingCampaignDeleteId
+    ? state.searchRuns.filter((run) => run.campaignId === pendingCampaignDeleteId).length
+    : 0;
+  const pendingCampaignDeleteOpportunityIds = pendingCampaignDeleteId
+    ? state.opportunities
+        .filter((opportunity) => opportunity.campaignId === pendingCampaignDeleteId)
+        .map((opportunity) => opportunity.id)
+    : [];
+  const pendingCampaignDeleteDraftCount = pendingCampaignDeleteId
+    ? state.drafts.filter((draft) => draft.campaignId === pendingCampaignDeleteId).length
+    : 0;
+  const pendingCampaignDeleteHistoryCount = pendingCampaignDeleteId
+    ? state.history.filter((item) => item.campaignId === pendingCampaignDeleteId).length
     : 0;
 
   function commit(updater: (current: AppState) => AppState) {
@@ -2676,6 +2712,46 @@ export default function App() {
     }));
   }
 
+  function deleteCampaign(campaignId: string) {
+    if (!state.campaigns.some((campaign) => campaign.id === campaignId)) return;
+    setPendingCampaignDeleteId(campaignId);
+  }
+
+  function confirmDeleteCampaign() {
+    if (!pendingCampaignDeleteId) return;
+    const campaignId = pendingCampaignDeleteId;
+
+    commit((current) => {
+      const nextCampaigns = current.campaigns.filter((campaign) => campaign.id !== campaignId);
+      const deletedOpportunityIds = new Set(
+        current.opportunities
+          .filter((opportunity) => opportunity.campaignId === campaignId)
+          .map((opportunity) => opportunity.id),
+      );
+      return {
+        ...current,
+        campaigns: nextCampaigns,
+        selectedCampaignId:
+          current.selectedCampaignId === campaignId ? nextCampaigns[0]?.id : current.selectedCampaignId,
+        searchRuns: current.searchRuns.filter((run) => run.campaignId !== campaignId),
+        opportunities: current.opportunities.filter((opportunity) => opportunity.campaignId !== campaignId),
+        threadSnapshots: current.threadSnapshots.filter((snapshot) => !deletedOpportunityIds.has(snapshot.opportunityId)),
+        drafts: current.drafts.filter((draft) => draft.campaignId !== campaignId),
+        history: current.history.filter((item) => item.campaignId !== campaignId),
+        linkUsage: current.linkUsage.filter((item) => item.campaignId !== campaignId),
+      };
+    });
+
+    setPendingCampaignDeleteId(undefined);
+    setIsCreatingCampaign(false);
+    setIsEditingCampaign(false);
+    setActiveCampaignSection("overview");
+    setSelectedSearchRunId(undefined);
+    selectedSearchRunIdRef.current = undefined;
+    setSelectedOpportunityId(undefined);
+    setView("campaigns");
+  }
+
   function startCampaignSearch(campaignId: string) {
     const draftId = createNewSearchDraftId(campaignId);
     setPrompt("");
@@ -2750,8 +2826,11 @@ export default function App() {
       selectedCampaignId: campaign.id,
     }));
     setSelectedSearchRunId(undefined);
+    selectedSearchRunIdRef.current = undefined;
+    setSelectedOpportunityId(undefined);
+    setActiveCampaignSection("overview");
     setIsCreatingCampaign(false);
-    setIsEditingCampaign(false);
+    setIsEditingCampaign(true);
     setNewCampaignName("");
     setNewCampaignDescription("");
     setNewCampaignDraft(createEmptyCampaign(""));
@@ -2787,7 +2866,7 @@ export default function App() {
       setNewCampaignStep("basics");
       setNewCampaignError("");
     } catch (error) {
-      setCampaignAssistantStatus(`Could not fill campaign: ${errorMessage(error, "Provider failed")}`);
+      setCampaignAssistantStatus(`Could not fill campaign: ${providerActionErrorMessage(error, state.settings, "filling the campaign")}`);
     } finally {
       setIsFillingCampaign(false);
     }
@@ -2812,7 +2891,7 @@ export default function App() {
       updateCampaign(mergeCampaignSuggestion(campaignWithWebsite, suggestion));
       setCampaignAssistantStatus(`Form filled${websiteContextStatusSuffix(websiteContext)}. Review the fields before searching.`);
     } catch (error) {
-      setCampaignAssistantStatus(`Could not fill campaign: ${errorMessage(error, "Provider failed")}`);
+      setCampaignAssistantStatus(`Could not fill campaign: ${providerActionErrorMessage(error, state.settings, "filling the campaign")}`);
     } finally {
       setIsFillingCampaign(false);
     }
@@ -2848,7 +2927,7 @@ export default function App() {
         updatedAt: nowIso(),
       });
     } catch (error) {
-      setSearchSuggestionIssue(`Could not generate suggestions: ${errorMessage(error, "Provider failed")}`);
+      setSearchSuggestionIssue(`Could not generate suggestions: ${providerActionErrorMessage(error, state.settings, "generating suggestions")}`);
     } finally {
       setGeneratingSuggestionCampaignId(undefined);
     }
@@ -2889,7 +2968,7 @@ export default function App() {
       });
       setCampaignAssistantStatus(`Added ${suggestedTargets.length} ${sourceLabels[source]} target${suggestedTargets.length === 1 ? "" : "s"}.`);
     } catch (error) {
-      setCampaignAssistantStatus(`Could not find targets: ${errorMessage(error, "Provider failed")}`);
+      setCampaignAssistantStatus(`Could not find targets: ${providerActionErrorMessage(error, state.settings, "finding targets")}`);
     } finally {
       setIsFillingCampaign(false);
       setSourceTargetAssistantSource(undefined);
@@ -3057,6 +3136,34 @@ export default function App() {
             <Button variant="destructive" onClick={confirmDeleteSearchRun}>
               <Trash2 className="h-4 w-4" />
               Remove saved search
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={Boolean(pendingCampaignDeleteId)}
+        onOpenChange={(open) => {
+          if (!open) setPendingCampaignDeleteId(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete campaign?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will delete {pendingDeleteCampaign?.name ? `"${pendingDeleteCampaign.name}"` : "this campaign"} and
+              remove {pendingCampaignDeleteRunCount} saved search
+              {pendingCampaignDeleteRunCount === 1 ? "" : "es"}, {pendingCampaignDeleteOpportunityIds.length} saved
+              result{pendingCampaignDeleteOpportunityIds.length === 1 ? "" : "s"}
+              {pendingCampaignDeleteDraftCount ? `, ${pendingCampaignDeleteDraftCount} draft${pendingCampaignDeleteDraftCount === 1 ? "" : "s"}` : ""}
+              {pendingCampaignDeleteHistoryCount ? `, and ${pendingCampaignDeleteHistoryCount} history item${pendingCampaignDeleteHistoryCount === 1 ? "" : "s"}` : ""}.
+              This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button variant="destructive" onClick={confirmDeleteCampaign}>
+              <Trash2 className="h-4 w-4" />
+              Delete campaign
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -3248,16 +3355,7 @@ export default function App() {
                     onSubmitCreate={submitCreateCampaign}
                     onCancelCreate={cancelCreateCampaign}
                     onUpdate={updateCampaign}
-                    onDelete={(id) =>
-                      commit((current) => ({
-                        ...current,
-                        campaigns: removeById(current.campaigns, id),
-                        selectedCampaignId:
-                          current.selectedCampaignId === id
-                            ? current.campaigns.find((campaign) => campaign.id !== id)?.id
-                            : current.selectedCampaignId,
-                      }))
-                    }
+                    onDelete={deleteCampaign}
                   />
                 ) : null}
                 {view === "drafts" ? (
@@ -3518,6 +3616,14 @@ function InboxWorkspace({
       ? "Another search is running"
       : searchIssue || scopeDescription;
   const isNewSearchView = opportunityScope === "new";
+  const shouldShowSearchComposer =
+    isNewSearchView || (opportunityScope === "campaign" && totalOpportunityCount === 0);
+  const composerStatus =
+    !isNewSearchView && totalOpportunityCount === 0
+      ? savedSearches.length
+        ? "No saved opportunities yet. Run another prompt or sync a saved search to fill this inbox."
+        : "Start with a saved search for this campaign. Describe the discussions to find or use a suggested search."
+      : activeStatus;
 
   function beginInboxResize(event: PointerEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -3570,73 +3676,30 @@ function InboxWorkspace({
 
   function renderSearchComposer() {
     return (
-      <form
+      <CampaignSearchComposer
+        campaign={campaign}
+        textareaRef={composerRef}
+        value={prompt}
+        onChange={setPrompt}
         onSubmit={onSubmit}
-        className="flex min-h-full items-start justify-center p-5 pt-12"
-      >
-        <div className="w-full max-w-[760px]">
-          <div className="mb-3 text-xs leading-5 text-muted-foreground">{activeStatus}</div>
-          {searchIssue || isRunning || searchTrace.length ? (
-            <div className="mb-3">
-              {searchIssue ? (
-                <div className="mb-2 flex items-start gap-2 border-l border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span className="leading-5">{searchIssue}</span>
-                </div>
-              ) : null}
-              <AgentTracePanel trace={searchTrace} isRunning={isRunning} onCopyText={copyTextWithFallback} />
-            </div>
-          ) : null}
-          <WorkbenchComposer
-            textareaRef={composerRef}
-            value={prompt}
-            onChange={setPrompt}
-            placeholder='Optional: narrow this campaign, or paste a Reddit/HN/SO URL. Example: "nursing salary uk"'
-            textareaClassName="max-h-40 min-h-14"
-            leftControls={
-              <>
-                <ComposerSourceMenu campaign={campaign} onUpdateCampaign={onUpdateCampaign} />
-                <ComposerSearchOptionsMenu settings={settings} onUpdateSettings={onUpdateSettings} />
-              </>
-            }
-            rightControls={
-              <Button
-                type="submit"
-                disabled={isRunning || isAnotherSearchRunning || !campaign?.enabled}
-                className="h-9 shrink-0 rounded-full px-3"
-                title={
-                  isAnotherSearchRunning
-                    ? "Wait for the current search to finish"
-                    : prompt.trim()
-                      ? "Search this prompt"
-                      : "Check latest for this campaign"
-                }
-              >
-                {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <SendHorizontal className="h-4 w-4" />}
-                <span>
-                  {isRunning
-                    ? "Searching"
-                    : isAnotherSearchRunning
-                      ? "Wait"
-                      : prompt.trim()
-                        ? "Run prompt"
-                        : "Check latest"}
-                </span>
-              </Button>
-            }
-          />
-          <SearchRecommendations
-            campaign={campaign}
-            existingPrompts={savedSearchPrompts}
-            currentPrompt={prompt}
-            disabled={isRunning || isAnotherSearchRunning}
-            isGenerating={isGeneratingSearchSuggestions}
-            error={searchSuggestionIssue}
-            onSelect={useSearchRecommendation}
-            onGenerateMore={onGenerateSearchSuggestions}
-          />
-        </div>
-      </form>
+        status={composerStatus}
+        searchIssue={searchIssue}
+        searchTrace={searchTrace}
+        isRunning={isRunning}
+        isAnotherSearchRunning={isAnotherSearchRunning}
+        savedSearchPrompts={savedSearchPrompts}
+        isGeneratingSuggestions={isGeneratingSearchSuggestions}
+        suggestionError={searchSuggestionIssue}
+        onCopyTraceText={copyTextWithFallback}
+        onSelectSuggestion={useSearchRecommendation}
+        onGenerateSuggestions={onGenerateSearchSuggestions}
+        leftControls={
+          <>
+            <ComposerSourceMenu campaign={campaign} onUpdateCampaign={onUpdateCampaign} />
+            <ComposerSearchOptionsMenu settings={settings} onUpdateSettings={onUpdateSettings} />
+          </>
+        }
+      />
     );
   }
 
@@ -3670,7 +3733,7 @@ function InboxWorkspace({
       >
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-bl-xl bg-white">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            {!isNewSearchView ? (
+            {!shouldShowSearchComposer ? (
             <div className="shrink-0 border-b bg-white px-4 py-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-3">
@@ -3736,7 +3799,7 @@ function InboxWorkspace({
             ) : null}
 
             <div className="scrollbar-soft min-h-0 flex-1 overflow-y-auto">
-              {isNewSearchView ? (
+              {shouldShowSearchComposer ? (
                 renderSearchComposer()
               ) : opportunities.length === 0 ? (
                 <div className="grid h-full place-items-center px-6 text-center">
@@ -4940,397 +5003,6 @@ function CampaignForm({
         </div>
       </main>
     </Tabs>
-  );
-}
-
-function GlobalRulesScreen({
-  rules,
-  history,
-  linkUsage,
-  ruleTestText,
-  onRuleTestText,
-  onCreate,
-  onUpdate,
-  onDelete,
-}: {
-  rules: GlobalRule[];
-  history: HistoryItem[];
-  linkUsage: AppState["linkUsage"];
-  ruleTestText: string;
-  onRuleTestText: (value: string) => void;
-  onCreate: () => void;
-  onUpdate: (rule: GlobalRule) => void;
-  onDelete: (id: string) => void;
-}) {
-  const sortedRules = useMemo(() => [...rules].sort((a, b) => a.priority - b.priority), [rules]);
-  const [expandedRuleIds, setExpandedRuleIds] = useState<Set<string>>(() => new Set());
-  const expandedRuleCount = sortedRules.filter((rule) => expandedRuleIds.has(rule.id)).length;
-  const testResult: SearchResult = {
-    title: "Sample pasted thread",
-    url: "local://rule-test",
-    source: "Rule tester",
-    community: "Sample",
-    ageLabel: "now",
-    activityLabel: "test",
-    content: ruleTestText,
-  };
-  const evaluations = ruleTestText ? evaluateGlobalRules(testResult, rules, history, linkUsage) : [];
-  const triggered = evaluations.filter((item) => item.triggered);
-
-  useEffect(() => {
-    setExpandedRuleIds((current) => {
-      const validIds = new Set(sortedRules.map((rule) => rule.id));
-      let changed = false;
-      const next = new Set<string>();
-
-      current.forEach((ruleId) => {
-        if (validIds.has(ruleId)) {
-          next.add(ruleId);
-        } else {
-          changed = true;
-        }
-      });
-
-      return changed ? next : current;
-    });
-  }, [sortedRules]);
-
-  function toggleRule(ruleId: string) {
-    setExpandedRuleIds((current) => {
-      const next = new Set(current);
-      if (next.has(ruleId)) {
-        next.delete(ruleId);
-      } else {
-        next.add(ruleId);
-      }
-      return next;
-    });
-  }
-
-  function expandAllRules() {
-    setExpandedRuleIds(new Set(sortedRules.map((rule) => rule.id)));
-  }
-
-  function collapseAllRules() {
-    setExpandedRuleIds(new Set());
-  }
-
-  function move(rule: GlobalRule, delta: number) {
-    onUpdate({ ...rule, priority: Math.max(1, rule.priority + delta) });
-  }
-
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <SectionHeader
-        title="Global Rules"
-        description="Rules apply silently to all campaigns and are editable only here."
-        action={
-          <div className="flex items-center gap-2">
-            {sortedRules.length ? (
-              <Button variant="outline" onClick={expandedRuleCount ? collapseAllRules : expandAllRules}>
-                {expandedRuleCount ? "Collapse all" : "Expand all"}
-              </Button>
-            ) : null}
-            <Button onClick={onCreate}>
-              <Plus className="h-4 w-4" />
-              New rule
-            </Button>
-          </div>
-        }
-      />
-      <div className="scrollbar-soft min-h-0 flex-1 overflow-y-auto px-5 py-8">
-        <div className="mx-auto grid w-full max-w-[900px] gap-7">
-          {sortedRules.map((rule) => {
-            const expanded = expandedRuleIds.has(rule.id);
-            const ruleSummary = rule.description || rule.condition || "No description yet.";
-            const severityTone = rule.severity === "block" ? "destructive" : rule.severity === "warning" ? "warning" : "muted";
-
-            return (
-              <SettingsPanel key={rule.id} title={`Rule ${rule.priority}`}>
-                <SettingsRow title={rule.name || "Untitled rule"} description={ruleSummary}>
-                  <div className="flex w-full flex-wrap items-center justify-start gap-2 sm:w-auto sm:justify-end">
-                    <Badge tone={severityTone}>{rule.severity}</Badge>
-                    <Badge tone={rule.enabled ? "success" : "muted"}>{rule.enabled ? "Enabled" : "Off"}</Badge>
-                    <Button variant="outline" size="sm" onClick={() => toggleRule(rule.id)}>
-                      {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                      {expanded ? "Collapse" : "Expand"}
-                    </Button>
-                  </div>
-                </SettingsRow>
-                {expanded ? (
-                  <>
-                    <SettingsRow title="Name" description="Internal label for this rule.">
-                      <SettingsInput
-                        value={rule.name}
-                        onChange={(event) => onUpdate({ ...rule, name: event.target.value })}
-                        className="min-w-56 max-w-72 font-medium"
-                      />
-                    </SettingsRow>
-                    <SettingsRow title="Enabled" description="Whether this rule runs during opportunity checks.">
-                      <SettingsToggle
-                        checked={rule.enabled}
-                        onCheckedChange={(enabled) => onUpdate({ ...rule, enabled })}
-                      />
-                    </SettingsRow>
-                    <SettingsRow title="Description" description="Short explanation shown to humans editing this rule.">
-                      <SettingsInput
-                        value={rule.description}
-                        onChange={(event) => onUpdate({ ...rule, description: event.target.value })}
-                        className="min-w-56 max-w-80"
-                      />
-                    </SettingsRow>
-                    <SettingsRow title="Type" description="The category this rule belongs to.">
-                      <SettingsSelect value={rule.type} onChange={(event) => onUpdate({ ...rule, type: event.target.value as RuleType })}>
-                        {ruleTypes.map((type) => (
-                          <option key={type} value={type}>
-                            {type}
-                          </option>
-                        ))}
-                      </SettingsSelect>
-                    </SettingsRow>
-                    <SettingsRow title="Severity" description="How strongly matching opportunities should be treated.">
-                      <SettingsSelect
-                        value={rule.severity}
-                        onChange={(event) => onUpdate({ ...rule, severity: event.target.value as RuleSeverity })}
-                      >
-                        {ruleSeverities.map((severity) => (
-                          <option key={severity} value={severity}>
-                            {severity}
-                          </option>
-                        ))}
-                      </SettingsSelect>
-                    </SettingsRow>
-                    <SettingsRow title="Action" description="What the app should do when this rule triggers.">
-                      <SettingsSelect
-                        value={rule.action}
-                        onChange={(event) => onUpdate({ ...rule, action: event.target.value as RuleAction })}
-                        className="max-w-72"
-                      >
-                        {ruleActions.map((action) => (
-                          <option key={action} value={action}>
-                            {action}
-                          </option>
-                        ))}
-                      </SettingsSelect>
-                    </SettingsRow>
-                    <SettingsRow title="Priority" description="Lower numbers run earlier. Move buttons adjust this value.">
-                      <div className="flex items-center gap-2">
-                        <SettingsInput
-                          type="number"
-                          value={rule.priority}
-                          onChange={(event) => onUpdate({ ...rule, priority: Number(event.target.value) })}
-                          className="min-w-24 max-w-24"
-                        />
-                        <Button variant="ghost" size="icon" title="Move earlier" onClick={() => move(rule, -1)}>
-                          <RefreshCcw className="h-4 w-4 -rotate-90" />
-                        </Button>
-                        <Button variant="ghost" size="icon" title="Move later" onClick={() => move(rule, 1)}>
-                          <RefreshCcw className="h-4 w-4 rotate-90" />
-                        </Button>
-                      </div>
-                    </SettingsRow>
-                    <SettingsRow title="Condition" description="Comma-separated words or phrases that should trigger the rule.">
-                      <Textarea
-                        value={rule.condition}
-                        onChange={(event) => onUpdate({ ...rule, condition: event.target.value })}
-                        className="min-h-20 w-full sm:w-[420px]"
-                      />
-                    </SettingsRow>
-                    <SettingsRow title="Delete rule" description="Remove this global rule from future evaluations.">
-                      <Button variant="outline" size="sm" className="text-destructive" onClick={() => onDelete(rule.id)}>
-                        <Trash2 className="h-4 w-4" />
-                        Delete
-                      </Button>
-                    </SettingsRow>
-                  </>
-                ) : null}
-              </SettingsPanel>
-            );
-          })}
-
-          <SettingsPanel title="Rule test box">
-            <SettingsRow title="Sample thread text" description="Paste sample text to see which global rules trigger.">
-              <Textarea
-                value={ruleTestText}
-                onChange={(event) => onRuleTestText(event.target.value)}
-                placeholder="Paste thread title, body, or community notes..."
-                className="min-h-28 w-full sm:w-[420px]"
-              />
-            </SettingsRow>
-            <SettingsRow title="Triggered rules" description={triggered.length ? `${triggered.length} matching rule${triggered.length === 1 ? "" : "s"}.` : "No rules triggered yet."}>
-              <Badge tone={triggered.length ? "warning" : "success"}>{triggered.length} triggered</Badge>
-            </SettingsRow>
-            {triggered.map((item) => {
-              const severity = "severity" in item.rule ? item.rule.severity : "warning";
-              return (
-                <SettingsRow key={item.rule.id} title={item.rule.name} description={item.reason}>
-                  <Badge tone={severity === "block" ? "destructive" : severity === "warning" ? "warning" : "muted"}>
-                    {severity}
-                  </Badge>
-                </SettingsRow>
-              );
-            })}
-          </SettingsPanel>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function DraftQueueScreen({
-  drafts,
-  opportunities,
-  campaigns,
-  onCopy,
-  onApprove,
-  onUpdate,
-  onManualPosted,
-  onPrepareReply,
-  openLabel,
-  onOpen,
-}: {
-  drafts: Draft[];
-  opportunities: Opportunity[];
-  campaigns: Campaign[];
-  onCopy: (draft: Draft) => void;
-  onApprove: (draft: Draft) => void;
-  onUpdate: (draft: Draft, draftText: string) => void;
-  onManualPosted: (draft: Draft) => void;
-  onPrepareReply: (draft: Draft) => void;
-  openLabel: string;
-  onOpen: (draft: Draft) => void;
-}) {
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <SectionHeader title="Draft Queue" description="Pending and approved drafts stay local until you copy or post manually." />
-      <div className="scrollbar-soft min-h-0 flex-1 overflow-y-auto p-5">
-        <div className="grid gap-3">
-          {drafts.length ? (
-            drafts.map((draft) => {
-              const campaign = campaigns.find((item) => item.id === draft.campaignId);
-              const opportunity = opportunities.find((item) => item.id === draft.opportunityId);
-              return (
-                <div key={draft.id} className="rounded-md border bg-card p-4">
-                  <div className="mb-3 flex items-start justify-between gap-3">
-                    <div>
-                      <div className="font-medium">{draft.threadTitle}</div>
-                      <div className="mt-1 text-sm text-muted-foreground">
-                        {campaign?.name || "Unknown campaign"} - {new Date(draft.createdAt).toLocaleString()}
-                      </div>
-                    </div>
-                    <Badge tone={statusTone(draft.status)}>{draft.status}</Badge>
-                  </div>
-                  <Textarea
-                    value={draft.draftText}
-                    onChange={(event) => onUpdate(draft, event.target.value)}
-                    className="min-h-28 bg-white leading-6"
-                  />
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button variant="outline" onClick={() => onApprove(draft)}>
-                      <Check className="h-4 w-4" />
-                      Approve
-                    </Button>
-                    <Button variant="outline" onClick={() => onCopy(draft)}>
-                      <Clipboard className="h-4 w-4" />
-                      Copy
-                    </Button>
-                    <Button onClick={() => onOpen(draft)} disabled={!opportunity}>
-                      <ExternalLink className="h-4 w-4" />
-                      {openLabel}
-                    </Button>
-                    <Button onClick={() => onPrepareReply(draft)} disabled={!opportunity}>
-                      <ExternalLink className="h-4 w-4" />
-                      Prepare manual reply
-                    </Button>
-                    <Button variant="outline" onClick={() => onManualPosted(draft)}>
-                      <Check className="h-4 w-4" />
-                      Mark manually posted
-                    </Button>
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            <div className="rounded-md border bg-card p-8 text-center text-sm text-muted-foreground">
-              Drafts appear here after reviewing a thread.
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function HistoryScreen({
-  history,
-  campaign,
-  onDelete,
-  onClearCampaign,
-}: {
-  history: HistoryItem[];
-  campaign?: Campaign;
-  onDelete: (id: string) => void;
-  onClearCampaign: () => void;
-}) {
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <SectionHeader
-        title="History"
-        description={
-          campaign
-            ? `${campaign.name} history: reviewed, skipped, archived, copied, opened, and manually posted items.`
-            : "Select a campaign to view its history."
-        }
-        action={
-          <Button
-            variant="outline"
-            size="sm"
-            title="Delete all history for this campaign"
-            onClick={onClearCampaign}
-            disabled={!history.length}
-          >
-            <Trash2 className="h-4 w-4" />
-            Delete all
-          </Button>
-        }
-      />
-      <div className="scrollbar-soft min-h-0 flex-1 overflow-y-auto p-5">
-        <div className="overflow-hidden rounded-md border bg-card">
-          <div className="grid grid-cols-[150px_minmax(260px,1fr)_180px_48px] border-b bg-muted/60 px-3 py-2 text-xs font-semibold text-muted-foreground">
-            <div>Action</div>
-            <div>Thread</div>
-            <div>Date</div>
-            <div />
-          </div>
-          {history.length ? (
-            history.map((item) => (
-              <div
-                key={item.id}
-                className="grid grid-cols-[150px_minmax(260px,1fr)_180px_48px] items-center border-b px-3 py-3 text-sm last:border-b-0"
-              >
-                <div>
-                  <Badge tone={statusTone(item.action)}>{item.action}</Badge>
-                </div>
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{item.threadTitle}</div>
-                  {item.wording ? <div className="mt-1 truncate text-xs text-muted-foreground">{item.wording}</div> : null}
-                </div>
-                <div className="text-muted-foreground">{new Date(item.createdAt).toLocaleString()}</div>
-                <div className="flex justify-end">
-                  <Button variant="ghost" size="icon" title="Delete history item" onClick={() => onDelete(item.id)}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="px-3 py-10 text-center text-sm text-muted-foreground">
-              No history for this campaign yet.
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
   );
 }
 

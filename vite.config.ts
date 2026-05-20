@@ -200,7 +200,7 @@ function localJsonProxy() {
         try {
           const upstream = await fetch(target, {
             headers: {
-              Accept: "image/png,image/*,application/json,text/plain,*/*",
+              Accept: "text/html,application/xhtml+xml,image/png,image/*,application/json,text/plain,*/*",
               "User-Agent": "OutreachWorkbench/0.1 local-first desktop search assistant",
             },
           });

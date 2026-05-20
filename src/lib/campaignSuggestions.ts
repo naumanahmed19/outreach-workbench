@@ -127,8 +127,13 @@ Guidelines:
 - Negative signals should catch poor-fit threads, rule-sensitive situations, and promotional risk.
 - If the user mentions communities, sources, groups, forums, links, or countries, reflect them in sourceTargets.
 - If the user provides a product or website URL, set websiteUrl to the canonical URL and include it in allowedLinks when outreach may link to it.
+- If website context is supplied, use its title, description, headings, and excerpt to infer the real offer before filling fields.
+- Infer the campaign intent from the context: whether the website offers a product/tool, provides a service, seeks service providers, publishes content/resources, or researches a community. Encode that intent in description, targetAudience, targetTopics, positiveSignals, negativeSignals, and searchSuggestions.
+- When the website offers or provides a service/tool, search for people asking for help, recommendations, alternatives, examples, templates, calculators, or solutions to the problem it solves. Do not target threads where other providers are merely advertising the same service.
+- When the campaign is looking for service providers, search for people offering/providing that service and filter out buyers who are only asking for help.
 - Use sourceTargets for platform-specific places: Reddit subreddits, Stack Overflow tags, Hacker News keywords, Facebook Group names/URLs, or custom forum domains.
 - Add 5 to 8 searchSuggestions that the user could save and re-check later. Make them specific, varied, and grounded in the campaign audience, topics, and sourceTargets.
+- Search suggestions should include natural user phrasing for the inferred intent, such as "looking for", "recommend", "how do I", "need help with", "alternative to", or provider-specific phrases when the campaign is explicitly seeking providers.
 - Search suggestion kinds mean: "core" for obvious evergreen searches, "fresh" for latest/new questions, and "source" for community/source-specific searches.
 - If sources are unclear, choose Reddit plus any clearly relevant developer/community source.
 - Choose freshnessWindow based on the campaign: use "day" or "week" for breaking/latest needs, "quarter" for outreach to recent discussions, "year" for evergreen advice, and "all" only for evergreen reference threads.
