@@ -27,6 +27,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": ["../scripts/facebook-groups-capture.mjs"],
     "icon": ["icons/icon.ico"]
   }
 }
