@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 const ARTICLE_SELECTOR = 'div[role="article"]';
 const FEED_SELECTOR = 'div[role="feed"], div[data-testid="post_scroller"], div[role="main"]';
+const LOGIN_URL_PATTERN = /facebook\.com\/(?:login|checkpoint|recover|two_step_verification|confirmemail|privacy\/consent)/i;
 
 function log(message, meta) {
   const suffix = meta ? ` ${JSON.stringify(meta)}` : "";
@@ -105,6 +106,47 @@ function normalizePostUrl(rawUrl, groupUrl, fallbackHash) {
   return fallback;
 }
 
+function isFacebookLoginUrl(rawUrl) {
+  return LOGIN_URL_PATTERN.test(rawUrl || "");
+}
+
+async function visibleArticleCount(page) {
+  return page.locator(ARTICLE_SELECTOR).count().catch(() => 0);
+}
+
+async function waitForVisiblePosts(page, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let loginNoticeShown = false;
+  let postNoticeShown = false;
+
+  while (Date.now() < deadline) {
+    const currentUrl = page.url();
+    const remainingMs = Math.max(1000, deadline - Date.now());
+
+    if (isFacebookLoginUrl(currentUrl)) {
+      if (!loginNoticeShown) {
+        log("Facebook login or checkpoint is open. Complete it in the visible browser; capture will continue after the group page loads.");
+        loginNoticeShown = true;
+      }
+      await page.waitForURL(/facebook\.com\/groups\//i, { timeout: Math.min(remainingMs, 30_000) }).catch(() => undefined);
+      continue;
+    }
+
+    const articleCount = await visibleArticleCount(page);
+    if (articleCount > 0) return;
+
+    if (!postNoticeShown) {
+      log("Waiting for visible Facebook group posts before capturing.");
+      postNoticeShown = true;
+    }
+    await page.waitForSelector(ARTICLE_SELECTOR, { timeout: Math.min(remainingMs, 15_000) }).then(() => undefined).catch(() => undefined);
+    if ((await visibleArticleCount(page)) > 0) return;
+    await page.waitForTimeout(1000);
+  }
+
+  throw new Error("Timed out waiting for Facebook login/group posts. Leave the Playwright browser open, complete login, then rerun capture.");
+}
+
 function readArg(name) {
   const index = process.argv.indexOf(name);
   return index >= 0 ? process.argv[index + 1] : "";
@@ -158,15 +200,7 @@ async function launchContext(chromium, input) {
 
 async function waitForFacebookSurface(page, groupUrl, timeoutMs) {
   await page.goto(groupUrl, { waitUntil: "domcontentloaded", timeout: Math.min(timeoutMs, 60_000) });
-  try {
-    await page.waitForSelector(`${FEED_SELECTOR}, ${ARTICLE_SELECTOR}`, { timeout: Math.min(timeoutMs, 45_000) });
-    return;
-  } catch {
-    log("Waiting for the Facebook group page to become available in the browser", { groupUrl });
-  }
-
-  await page.waitForURL(/facebook\.com\/groups\//i, { timeout: Math.min(timeoutMs, 180_000) }).catch(() => undefined);
-  await page.waitForSelector(`${FEED_SELECTOR}, ${ARTICLE_SELECTOR}`, { timeout: Math.min(timeoutMs, 60_000) });
+  await waitForVisiblePosts(page, timeoutMs);
 }
 
 async function expandVisiblePosts(page) {
@@ -233,7 +267,7 @@ async function collectVisiblePosts(page, target, groupUrl) {
 async function captureTarget(page, target, input) {
   const groupUrl = normalizeGroupUrl(target);
   const maxPosts = Math.max(1, Number(input.maxPostsPerGroup || input.maxPosts || 12));
-  const timeoutMs = Math.max(30_000, Number(input.timeoutMs || 180_000));
+  const timeoutMs = Math.max(600_000, Number(input.timeoutMs || 600_000));
   if (!groupUrl) {
     return {
       results: [],

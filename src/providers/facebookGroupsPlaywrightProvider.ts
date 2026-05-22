@@ -105,7 +105,7 @@ export class FacebookGroupsPlaywrightProvider implements SearchProvider {
       campaignName: campaign.name,
       targets,
       maxPostsPerGroup: maxPostsPerGroup(this.settings, targets.length),
-      timeoutMs: Math.max(this.settings.requestTimeoutMs || 180000, 180000),
+      timeoutMs: Math.max(this.settings.requestTimeoutMs || 600000, 600000),
       headless: false,
     };
 

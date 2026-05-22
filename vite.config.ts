@@ -230,8 +230,8 @@ function runFacebookCapture(input: Record<string, unknown>) {
     let stdout = "";
     let stderr = "";
     const timeoutMs = Math.max(
-      typeof input.timeoutMs === "number" ? input.timeoutMs : 180000,
-      180000,
+      typeof input.timeoutMs === "number" ? input.timeoutMs : 600000,
+      600000,
     );
     const timeout = setTimeout(() => {
       child.kill();

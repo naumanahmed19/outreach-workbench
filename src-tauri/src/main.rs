@@ -1042,8 +1042,8 @@ fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Valu
     let timeout_ms = input
         .get("timeoutMs")
         .and_then(Value::as_u64)
-        .unwrap_or(180_000)
-        .max(180_000);
+        .unwrap_or(600_000)
+        .max(600_000);
     let mut child = Command::new(node_executable())
         .arg(&script_path)
         .arg("--input")
