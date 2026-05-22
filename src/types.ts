@@ -42,12 +42,25 @@ export type ProviderKind =
   | "openai_compatible";
 
 export type SearchProviderKind = "agent_search" | "api_search" | "codex_web_search";
-export type SearchSource = "hacker_news" | "reddit" | "stackoverflow" | "facebook_groups" | "custom_web";
+export type SearchSource =
+  | "hacker_news"
+  | "reddit"
+  | "stackoverflow"
+  | "facebook_groups"
+  | "custom_web"
+  | "google_places";
 export type SearchDateRange = "day" | "week" | "month" | "year" | "all";
 export type CampaignFreshnessWindow = "day" | "week" | "month" | "quarter" | "year" | "all";
 export type OldThreadBehavior = "hide" | "lower_fit_score" | "mark_risk_high" | "allow_warn";
 export type SearchSort = "relevance" | "latest" | "activity";
 export type CampaignIconSource = "upload" | "favicon";
+export type CampaignType =
+  | "support_opportunities"
+  | "lead_research"
+  | "community_engagement"
+  | "content_research"
+  | "brand_monitoring"
+  | "market_research";
 export type ViewKey = "search" | "campaigns" | "drafts" | "settings";
 export type SettingsSectionKey = "general" | "providers" | "search" | "appearance" | "rules" | "history" | "data";
 export type ResultSort = "best_fit" | "newest" | "lowest_risk" | "most_active";
@@ -57,6 +70,21 @@ export type DraftMode = "helpful" | "softer" | "no_link" | "short" | "expert";
 export type CampaignFormTab = "overview" | "search" | "filters" | "reply" | "danger";
 export type CampaignCreateStep = "brief" | "basics" | "search" | "filters" | "reply";
 export type SearchSuggestionKind = "core" | "fresh" | "source";
+export type CampaignAssistantTaskKind = "new_campaign" | "campaign_fill" | "source_targets";
+export type CampaignAssistantTaskStatus = "running" | "complete" | "error";
+
+export interface CampaignAssistantTask {
+  id: string;
+  kind: CampaignAssistantTaskKind;
+  campaignId?: string;
+  campaignName: string;
+  title: string;
+  detail: string;
+  status: CampaignAssistantTaskStatus;
+  startedAt: string;
+  updatedAt: string;
+}
+
 export type AppCommand =
   | {
       id: string;
@@ -97,9 +125,18 @@ export interface CampaignSourceTarget {
   enabled: boolean;
 }
 
+export interface LocalLeadFilters {
+  preferNoWebsite: boolean;
+  requirePhone: boolean;
+  excludeClosed: boolean;
+  requireCategoryMatch: boolean;
+  requireLocationMatch: boolean;
+}
+
 export interface Campaign {
   id: string;
   name: string;
+  type: CampaignType;
   description: string;
   websiteUrl: string;
   iconUrl?: string;
@@ -107,6 +144,7 @@ export interface Campaign {
   targetAudience: string;
   enabledSearchSources: SearchSource[];
   sourceTargets: CampaignSourceTarget[];
+  localLeadFilters: LocalLeadFilters;
   freshnessWindow: CampaignFreshnessWindow;
   oldThreadBehavior: OldThreadBehavior;
   excludedThreadPatterns: string[];
@@ -136,11 +174,13 @@ export interface SearchSuggestion {
 
 export interface CampaignSuggestion {
   name?: string;
+  type?: CampaignType;
   description?: string;
   websiteUrl?: string;
   targetAudience?: string;
   enabledSearchSources?: SearchSource[];
   sourceTargets?: CampaignSourceTarget[];
+  localLeadFilters?: LocalLeadFilters;
   freshnessWindow?: CampaignFreshnessWindow;
   oldThreadBehavior?: OldThreadBehavior;
   excludedThreadPatterns?: string[];
@@ -185,6 +225,8 @@ export interface SearchRun {
   id: string;
   savedSearchId?: string;
   campaignId: string;
+  searchSources?: SearchSource[];
+  matchedOpportunityKeys?: string[];
   originalPrompt: string;
   enhancedPrompt: string;
   generatedQueries: string[];
@@ -209,10 +251,98 @@ export interface Opportunity {
   riskScore: number;
   riskLabel: "low" | "medium" | "high";
   suggestedAction: string;
+  relevance?: OpportunityRelevance;
+  analysisStatus?: OpportunityAnalysisStatus;
+  analysisError?: string;
   status: OpportunityStatus;
   createdAt: string;
   updatedAt: string;
 }
+
+export type LocalLeadContactKind =
+  | "website"
+  | "phone"
+  | "email"
+  | "contact_page"
+  | "instagram"
+  | "linkedin"
+  | "facebook"
+  | "maps";
+
+export interface LocalLeadContact {
+  id: string;
+  kind: LocalLeadContactKind;
+  label: string;
+  value: string;
+  source: "google_places" | "business_website" | "manual";
+  confidence: number;
+}
+
+export type LocalLeadEnrichmentStatus = "places_only" | "website_pending" | "website_enriched" | "manual";
+
+export interface LocalLeadSearchData {
+  placeId: string;
+  businessName: string;
+  category: string;
+  address?: string;
+  website?: string;
+  phone?: string;
+  rating?: number;
+  reviewCount?: number;
+  businessStatus?: string;
+  mapsUrl?: string;
+  sourceQuery: string;
+  contacts: LocalLeadContact[];
+  enrichmentStatus: LocalLeadEnrichmentStatus;
+}
+
+export interface LocalLeadProfile extends LocalLeadSearchData {
+  id: string;
+  campaignId: string;
+  opportunityId: string;
+  searchRunId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type OpportunityAnalysisStatus =
+  | "local"
+  | "pending_ai"
+  | "analyzing_ai"
+  | "ai_complete"
+  | "ai_failed";
+
+export type OpportunityRelevanceDimensionKey =
+  | "search_intent"
+  | "campaign_fit"
+  | "audience_fit"
+  | "source_fit"
+  | "freshness"
+  | "safety";
+
+export interface OpportunityRelevanceDimension {
+  key: OpportunityRelevanceDimensionKey;
+  label: string;
+  score: number;
+  evidence: string;
+}
+
+export interface OpportunityRelevance {
+  dimensions: OpportunityRelevanceDimension[];
+  positiveSignals: string[];
+  concerns: string[];
+}
+
+export interface OpportunityScoreContext {
+  searchPrompt: string;
+  enhancedPrompt?: string;
+  generatedQueries?: string[];
+}
+
+export type OpportunityScore = Pick<
+  Opportunity,
+  "summary" | "matchReason" | "fitScore" | "riskScore" | "riskLabel" | "suggestedAction" | "relevance"
+>;
 
 export interface ThreadSnapshot {
   id: string;
@@ -268,6 +398,8 @@ export interface AppSettings {
   provider: ProviderKind;
   openAiCompatibleBaseUrl: string;
   openAiCompatibleApiKey: string;
+  googlePlacesApiKey: string;
+  localBusinessDefaultLocation: string;
   llmModel: string;
   requestTimeoutMs: number;
   searchProvider: SearchProviderKind;
@@ -287,6 +419,7 @@ export interface AppState {
   campaignRules: CampaignRule[];
   searchRuns: SearchRun[];
   opportunities: Opportunity[];
+  localLeadProfiles: LocalLeadProfile[];
   threadSnapshots: ThreadSnapshot[];
   drafts: Draft[];
   history: HistoryItem[];
@@ -305,6 +438,7 @@ export interface SearchResult {
   ageLabel: string;
   activityLabel: string;
   content: string;
+  localLead?: LocalLeadSearchData;
 }
 
 export interface RuleEvaluation {
@@ -316,6 +450,7 @@ export interface RuleEvaluation {
 export interface PipelineResult {
   searchRun: SearchRun;
   opportunities: Opportunity[];
+  localLeadProfiles: LocalLeadProfile[];
   snapshots: ThreadSnapshot[];
   llmRuns: LLMRun[];
 }

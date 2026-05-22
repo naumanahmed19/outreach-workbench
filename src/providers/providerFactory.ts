@@ -1,6 +1,7 @@
 import type { AppSettings, Campaign } from "../types";
 import { defaultSearchSources } from "../data/defaults";
 import { sourceLabels } from "../lib/sourceTargets";
+import { shouldUseGooglePlacesDirectApi } from "../searchSources";
 import type { LLMProvider, SearchProvider } from "./interfaces";
 import { CodexProvider } from "./codexProvider";
 import { CodexWebSearchProvider } from "./codexWebSearchProvider";
@@ -15,7 +16,8 @@ export function createLLMProvider(settings: AppSettings): LLMProvider {
   return new OpenAICompatibleProvider(settings);
 }
 
-export function createSearchProvider(settings: AppSettings): SearchProvider {
+export function createSearchProvider(settings: AppSettings, campaign?: Campaign): SearchProvider {
+  if (shouldUseGooglePlacesDirectApi(campaign)) return new ApiSearchProvider(settings);
   if (settings.provider === "codex") return new HybridSearchProvider(settings);
   if (settings.searchProvider === "agent_search") return new HybridSearchProvider(settings);
   if (settings.searchProvider === "codex_web_search") return new CodexWebSearchProvider(settings);
@@ -33,8 +35,9 @@ export function providerSummary(settings: AppSettings, campaign?: Campaign) {
       : settings.provider === "lmstudio"
         ? `LM Studio (${settings.llmModel || "local-model"})`
         : `${settings.provider} (${settings.llmModel || "local-model"})`;
-  const search =
-    settings.provider === "codex"
+  const search = shouldUseGooglePlacesDirectApi(campaign)
+    ? "Google Places API search"
+    : settings.provider === "codex"
       ? "Agent search + API fallback"
       : settings.searchProvider === "codex_web_search"
         ? "Codex web search"

@@ -5,9 +5,12 @@ use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 use wait_timeout::ChildExt;
+
+static CODEX_RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
@@ -825,9 +828,10 @@ fn run_codex_command(
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_millis();
-    let output_path = std::env::temp_dir().join(format!("outreach-workbench-codex-{}.txt", stamp));
+    let nonce = CODEX_RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let output_path = std::env::temp_dir().join(format!("outreach-workbench-codex-{}-{}.txt", stamp, nonce));
     let schema_path = output_schema.as_ref().map(|schema| {
-        let path = std::env::temp_dir().join(format!("outreach-workbench-codex-schema-{}.json", stamp));
+        let path = std::env::temp_dir().join(format!("outreach-workbench-codex-schema-{}-{}.json", stamp, nonce));
         fs::write(&path, serde_json::to_string(schema).unwrap_or_default()).map(|_| path)
     }).transpose().map_err(|error| error.to_string())?;
 

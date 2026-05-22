@@ -40,9 +40,9 @@ export const campaignFormTabs: Array<{ id: CampaignFormTab; label: string; icon:
 
 export const campaignFormTabDescriptions: Record<CampaignFormTab, string> = {
   overview: "Campaign identity, audience, and topics.",
-  search: "Sources, target communities, and freshness.",
+  search: "Sources, targets, and result handling.",
   filters: "Fit signals, exclusions, and link rules.",
-  reply: "Tone, no-link fallback, and cooldowns.",
+  reply: "Tone, outreach fallback, and cooldowns.",
   danger: "Permanent campaign actions.",
 };
 
@@ -120,6 +120,7 @@ export const searchSourceOptions: Array<{ id: SearchSource; label: string }> = [
   { id: "stackoverflow", label: "Stack Overflow" },
   { id: "facebook_groups", label: "Facebook Groups" },
   { id: "custom_web", label: "Custom Web" },
+  { id: "google_places", label: "Local Businesses" },
 ];
 
 export const sourceTargetFieldMeta: Record<SearchSource, { label: string; hint: string; placeholder: string }> = {
@@ -148,19 +149,11 @@ export const sourceTargetFieldMeta: Record<SearchSource, { label: string; hint: 
     hint: "Forum domains, community URLs, or public search URLs.",
     placeholder: "https://community.example.com\nhttps://forum.example.com/search?q=salary",
   },
-};
-
-export const sourceTargetAiInstructions: Record<SearchSource, string> = {
-  reddit:
-    "Suggest relevant subreddits only, formatted as r/Subreddit. Prefer active communities where people ask for help or recommendations.",
-  hacker_news:
-    "Suggest Hacker News target modes or keyword clusters, such as Ask HN, Show HN, or concise founder/developer search topics.",
-  stackoverflow:
-    "Suggest Stack Overflow tags or precise technical topics only. Keep them short and tag-like.",
-  facebook_groups:
-    "Suggest Facebook Group names or public group URLs when known. Do not suggest scraping, login automation, posting automation, or private-data access.",
-  custom_web:
-    "Suggest public forum/community domains or URLs where real discussion threads can be found. Prefer communities with public thread pages.",
+  google_places: {
+    label: "Local business targets",
+    hint: "Business category and location searches, one per line.",
+    placeholder: "dentists in Amsterdam\ngyms in Rotterdam\nplumbers near Utrecht",
+  },
 };
 
 export const searchDateRangeOptions: Array<{ id: SearchDateRange; label: string; description: string }> = [

@@ -9,6 +9,8 @@ const sourceGuidance: Record<SearchSource, string> = {
   facebook_groups:
     "Facebook Groups: use the saved group names/URLs as manual or public-search targets only. Do not assume API access, login scraping, or posting.",
   custom_web: "Custom Web: use saved public forum domains, community URLs, or search URL patterns; return only real thread URLs.",
+  google_places:
+    "Local Businesses: use Google Places-style category plus explicit location searches such as \"dentists in Amsterdam\"; avoid ambiguous \"near me\" unless a default local search location is configured. Results are business leads for manual outreach, not discussion threads.",
 };
 
 const sourceQueryHints: Record<SearchSource, string[]> = {
@@ -17,6 +19,7 @@ const sourceQueryHints: Record<SearchSource, string[]> = {
   stackoverflow: ["stackoverflow", "question", "error", "implementation"],
   facebook_groups: ["facebook group", "group discussion", "community post"],
   custom_web: ["forum", "community", "discussion thread"],
+  google_places: ["local business", "google places", "near me", "city business"],
 };
 
 export function enabledSources(campaign?: Pick<Campaign, "enabledSearchSources">): SearchSource[] {
@@ -29,7 +32,8 @@ export function enabledSourceLabels(campaign?: Pick<Campaign, "enabledSearchSour
 
 export function searchSourceContext(campaign: Campaign) {
   const sources = enabledSources(campaign);
-  const targets = sourceTargetContext(campaign);
+  const localBusinessOnly = sources.length === 1 && sources[0] === "google_places";
+  const targets = localBusinessOnly ? "" : sourceTargetContext(campaign);
   return [
     `Enabled search sources: ${enabledSourceLabels(campaign)}.`,
     "Only prepare the search brief and query plan for those enabled sources.",

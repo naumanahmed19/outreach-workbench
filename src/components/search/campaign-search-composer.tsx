@@ -16,7 +16,6 @@ export function CampaignSearchComposer({
   searchIssue,
   searchTrace,
   isRunning,
-  isAnotherSearchRunning,
   savedSearchPrompts,
   isGeneratingSuggestions,
   suggestionError,
@@ -34,7 +33,6 @@ export function CampaignSearchComposer({
   searchIssue: string;
   searchTrace: SearchTraceItem[];
   isRunning: boolean;
-  isAnotherSearchRunning: boolean;
   savedSearchPrompts: string[];
   isGeneratingSuggestions: boolean;
   suggestionError: string;
@@ -44,19 +42,13 @@ export function CampaignSearchComposer({
   onGenerateSuggestions: () => void;
 }) {
   const prompt = value.trim();
-  const submitDisabled = isRunning || isAnotherSearchRunning || !campaign?.enabled;
-  const submitTitle = isAnotherSearchRunning
-    ? "Wait for the current search to finish"
+  const submitDisabled = isRunning || !campaign?.enabled;
+  const submitTitle = isRunning
+    ? "This search is already running"
     : prompt
-      ? "Search this prompt"
+      ? "Run this search angle with campaign context"
       : "Check latest for this campaign";
-  const submitLabel = isRunning
-    ? "Searching"
-    : isAnotherSearchRunning
-      ? "Wait"
-      : prompt
-        ? "Run prompt"
-        : "Check latest";
+  const submitLabel = isRunning ? "Searching" : prompt ? "Run angle" : "Check latest";
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-full items-start justify-center p-5 pt-12">
@@ -77,7 +69,7 @@ export function CampaignSearchComposer({
           textareaRef={textareaRef}
           value={value}
           onChange={onChange}
-          placeholder='Optional: narrow this campaign, or paste a Reddit/HN/SO URL. Example: "nursing salary uk"'
+          placeholder='Search angle for this campaign, or paste a thread URL. Example: "founders asking how to hire offshore sales talent"'
           textareaClassName="max-h-40 min-h-14"
           leftControls={leftControls}
           rightControls={
@@ -96,7 +88,7 @@ export function CampaignSearchComposer({
           campaign={campaign}
           existingPrompts={savedSearchPrompts}
           currentPrompt={value}
-          disabled={isRunning || isAnotherSearchRunning}
+          disabled={isRunning}
           isGenerating={isGeneratingSuggestions}
           error={suggestionError}
           onSelect={onSelectSuggestion}

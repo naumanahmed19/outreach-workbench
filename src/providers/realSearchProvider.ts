@@ -2,10 +2,12 @@ import type { AppSettings, Campaign, SearchDateRange, SearchResult, SearchSource
 import type { SearchProvider } from "./interfaces";
 import { defaultSearchSources } from "../data/defaults";
 import { debugLog, debugWarn } from "../lib/debug";
-import { canonicalizeDiscussionUrl, normalizeDiscussionUrl } from "../lib/discussionUrls";
+import { canonicalizeDiscussionUrl } from "../lib/discussionUrls";
+import { searchResultDedupeKey } from "../lib/searchResultKeys";
 import { sourceTargetLabels, sourceTargetsForSource } from "../lib/sourceTargets";
 import type { JsonRequestOptions } from "./httpClient";
 import { requestJson } from "./httpClient";
+import { GooglePlacesProvider } from "./googlePlacesProvider";
 
 interface HnHit {
   title?: string;
@@ -189,11 +191,11 @@ function redditQueryVariants(query: string, campaign?: Campaign) {
     .join(" ");
 
   return uniqueValues([
-    ...campaignRedditQueryVariants(campaign),
     cleaned.length <= 120 ? cleaned : "",
     compact.length <= 120 ? compact : "",
     focused,
     ...inferredRedditQueryVariants(cleaned),
+    ...campaignRedditQueryVariants(campaign),
   ].filter((value) => value.trim().length > 1));
 }
 
@@ -237,19 +239,22 @@ function redditSearchUrlsForSettings(query: string, subreddits: string[], settin
   if (!subreddits.length) {
     return [
       `https://www.reddit.com/search.json?q=${encoded}&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
+      `https://api.reddit.com/search?q=${encoded}&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
     ];
   }
 
-  return subreddits.map((subreddit) =>
+  return subreddits.flatMap((subreddit) => [
     `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/search.json?q=${encoded}&restrict_sr=1&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
-  );
+    `https://api.reddit.com/r/${encodeURIComponent(subreddit)}/search?q=${encoded}&restrict_sr=1&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
+  ]);
 }
 
 function redditLatestUrlsForSettings(subreddits: string[], settings: AppSettings) {
   const limit = Math.min(searchLimit(settings), 25);
-  return subreddits.map(
-    (subreddit) => `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/new.json?limit=${limit}&raw_json=1`,
-  );
+  return subreddits.flatMap((subreddit) => [
+    `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/new.json?limit=${limit}&raw_json=1`,
+    `https://api.reddit.com/r/${encodeURIComponent(subreddit)}/new?limit=${limit}&raw_json=1`,
+  ]);
 }
 
 async function safeSource<T>(label: string, source: () => Promise<T[]>): Promise<T[]> {
@@ -263,21 +268,32 @@ async function safeSource<T>(label: string, source: () => Promise<T[]>): Promise
   }
 }
 
-function searchRequestOptions(timeoutMs: number): JsonRequestOptions {
+function searchRequestOptions(timeoutMs: number, headers?: Record<string, string>): JsonRequestOptions {
   return {
     timeoutMs: Math.min(Math.max(timeoutMs || 12000, 3000), 12000),
     useDevProxy: true,
-    headers: {
+    headers: headers || {
       Accept: "application/json,text/plain,*/*",
-      "User-Agent": "OutreachWorkbench/0.1 local-first desktop search assistant",
     },
   };
 }
 
+function redditRequestOptions(timeoutMs: number): JsonRequestOptions {
+  return searchRequestOptions(timeoutMs, {
+    Accept: "application/json,text/plain,*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "no-cache",
+    Pragma: "no-cache",
+    Referer: "https://www.reddit.com/",
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36",
+  });
+}
+
 export class ApiSearchProvider implements SearchProvider {
   id = "api-search";
+  private static redditResponseCache = new Map<string, { createdAt: number; promise: Promise<RedditChild[]> }>();
   private debugSnapshot: unknown;
-  private redditResponseCache = new Map<string, { createdAt: number; promise: Promise<RedditChild[]> }>();
 
   constructor(private settings: AppSettings) {}
 
@@ -288,6 +304,7 @@ export class ApiSearchProvider implements SearchProvider {
   async search(query: string, campaign?: Campaign): Promise<SearchResult[]> {
     const sources = new Set(enabledSources(campaign));
     const sourceCalls: Array<Promise<SearchResult[]>> = [];
+    const googlePlacesSnapshots: unknown[] = [];
 
     debugLog("Real search started", {
       query,
@@ -319,6 +336,23 @@ export class ApiSearchProvider implements SearchProvider {
     if (sources.has("hacker_news")) sourceCalls.push(safeSource("Hacker News", () => this.searchHackerNews(query, campaign)));
     if (sources.has("stackoverflow")) sourceCalls.push(safeSource("Stack Overflow", () => this.searchStackExchange(query, campaign)));
     if (sources.has("reddit")) sourceCalls.push(safeSource("Reddit", () => this.searchReddit(query, campaign)));
+    if (sources.has("google_places")) {
+      sourceCalls.push((async () => {
+        const places = new GooglePlacesProvider(this.settings);
+        try {
+          const results = await places.search(query, campaign);
+          googlePlacesSnapshots.push(places.getDebugSnapshot?.());
+          return results;
+        } catch (error) {
+          googlePlacesSnapshots.push({
+            error: error instanceof Error ? error.message : String(error),
+            snapshot: places.getDebugSnapshot?.(),
+          });
+          debugWarn("Google Places source failed", error instanceof Error ? error.message : error);
+          return [];
+        }
+      })());
+    }
     if (sources.has("facebook_groups") || sources.has("custom_web")) {
       debugLog("Manual/custom sources skipped by API provider", {
         facebookGroups: sources.has("facebook_groups"),
@@ -345,6 +379,7 @@ export class ApiSearchProvider implements SearchProvider {
       ...(this.debugSnapshot as object),
       response: {
         resultCount: results.length,
+        googlePlacesSnapshots,
         sample: results.slice(0, 5).map((result) => ({
           title: result.title,
           source: result.source,
@@ -370,7 +405,7 @@ export class ApiSearchProvider implements SearchProvider {
           }
         : result;
     }).filter((result) => {
-      const key = normalizeDiscussionUrl(result.url || result.title);
+      const key = searchResultDedupeKey(result);
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -453,23 +488,23 @@ export class ApiSearchProvider implements SearchProvider {
     };
     const fetchRedditChildren = async (url: string) => {
       redditDebug.attemptedUrls.push(url);
-      const cached = this.redditResponseCache.get(url);
+      const cached = ApiSearchProvider.redditResponseCache.get(url);
       if (cached && Date.now() - cached.createdAt < 30000) {
         const children = await cached.promise;
         redditDebug.cacheHits.push({ url, count: children.length });
         return children;
       }
 
-      const promise = requestJson<RedditResponse>(url, searchRequestOptions(this.settings.requestTimeoutMs))
+      const promise = requestJson<RedditResponse>(url, redditRequestOptions(this.settings.requestTimeoutMs))
         .then((data) => data.data?.children || []);
-      this.redditResponseCache.set(url, { createdAt: Date.now(), promise });
+      ApiSearchProvider.redditResponseCache.set(url, { createdAt: Date.now(), promise });
       try {
         const children = await promise;
         redditDebug.fetches.push({ url, count: children.length });
         return children;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        this.redditResponseCache.delete(url);
+        ApiSearchProvider.redditResponseCache.delete(url);
         redditDebug.failures.push({ url, error: message });
         debugWarn(`Reddit fetch failed`, { url, error: message });
         return [];
@@ -496,12 +531,11 @@ export class ApiSearchProvider implements SearchProvider {
       : [];
     const restrictedUrls = queryVariants
       .flatMap((variant) => redditSearchUrlsForSettings(variant, subreddits, this.settings, campaign))
-      .slice(0, 8);
+      .slice(0, 10);
     const broadUrls = queryVariants
       .flatMap((variant) => redditSearchUrlsForSettings(variant, [], this.settings, campaign))
       .slice(0, 4);
     const firstPassUrls = uniqueValues([
-      ...latestUrls,
       ...(restrictedUrls.length ? restrictedUrls : broadUrls),
     ]).slice(0, 10);
 
@@ -513,9 +547,13 @@ export class ApiSearchProvider implements SearchProvider {
       latestUrlCount: latestUrls.length,
       resultCount: restrictedResults.length,
     });
+    const fallbackUrls = uniqueValues([
+      ...broadUrls,
+      ...latestUrls,
+    ]).slice(0, 8);
     const results = restrictedResults.length
       ? restrictedResults
-      : await fetchRedditUrls(broadUrls);
+      : await fetchRedditUrls(fallbackUrls);
 
     const normalized = results
       .map((child) => child.data)

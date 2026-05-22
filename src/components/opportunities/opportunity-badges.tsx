@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Bot, Loader2 } from "lucide-react";
 import { cn, riskTone } from "../../lib/utils";
 import type { Opportunity, OpportunityStatus } from "../../types";
 import { Badge } from "../ui/badge";
@@ -20,6 +20,63 @@ export function DraftErrorBadge({ message }: { message: string }) {
       <AlertTriangle className="h-3 w-3" />
       Draft failed
     </Badge>
+  );
+}
+
+export function analysisStatusLabel(status: Opportunity["analysisStatus"]) {
+  if (status === "pending_ai") return "AI queued";
+  if (status === "analyzing_ai") return "AI analyzing";
+  if (status === "ai_complete") return "AI analyzed";
+  if (status === "ai_failed") return "AI failed";
+  return "Local analysis";
+}
+
+export function analysisStatusDescription(status: Opportunity["analysisStatus"], error?: string) {
+  if (status === "pending_ai") {
+    return "This item is using the fast local score while it waits for AI analysis.";
+  }
+  if (status === "analyzing_ai") {
+    return "AI is reviewing the result and will update the score, summary, match reason, and relevance.";
+  }
+  if (status === "ai_complete") {
+    return "Score, summary, match reason, and relevance were reviewed by AI.";
+  }
+  if (status === "ai_failed") {
+    return error || "AI analysis failed. The local score remains available.";
+  }
+  return "This score was generated locally from search, campaign, source, freshness, and risk signals.";
+}
+
+export function OpportunityAnalysisBadge({ opportunity }: { opportunity: Opportunity }) {
+  const status = opportunity.analysisStatus || "local";
+  const label = analysisStatusLabel(status);
+  const iconClassName = "h-3.5 w-3.5";
+  const Icon = status === "ai_failed" ? AlertTriangle : Bot;
+  const tone =
+    status === "ai_failed"
+      ? "text-red-700"
+      : status === "ai_complete"
+        ? "text-blue-700"
+        : status === "pending_ai" || status === "analyzing_ai"
+          ? "text-violet-700"
+          : "text-muted-foreground";
+
+  return (
+    <TooltipProvider delay={250}>
+      <Tooltip>
+        <TooltipTrigger
+          type="button"
+          className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-sm text-xs transition hover:text-foreground", tone)}
+          aria-label={label}
+        >
+          <Icon className={cn(iconClassName, status === "analyzing_ai" && "animate-pulse")} />
+          <span>{label}</span>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="start">
+          {analysisStatusDescription(status, opportunity.analysisError)}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 

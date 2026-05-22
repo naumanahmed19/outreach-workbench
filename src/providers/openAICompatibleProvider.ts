@@ -1,11 +1,22 @@
 import type { LLMProvider } from "./interfaces";
-import type { AppSettings, Campaign, GlobalRule, Opportunity, SearchResult, ThreadSnapshot } from "../types";
-import { campaignSuggestionPrompt, sanitizeCampaignSuggestion } from "../lib/campaignSuggestions";
-import { campaignReplyGuidance, rewriteDraftContextBlock, type RewriteDraftContext } from "../lib/replyPrompt";
-import { sanitizeSearchSuggestions, searchSuggestionPrompt } from "../lib/searchSuggestions";
-import { searchSourceContext, sourceQueryTerms } from "../lib/searchSourceContext";
-import { sourceTargetContext, sourceTargetLabels } from "../lib/sourceTargets";
-import { compactText } from "../lib/utils";
+import type { AppSettings, Campaign, GlobalRule, OpportunityScore, OpportunityScoreContext, SearchResult, ThreadSnapshot } from "../types";
+import { sanitizeCampaignSuggestion } from "../lib/campaignSuggestions";
+import { normalizeOpportunityScore } from "../lib/opportunityScoring";
+import { sanitizeSearchSuggestions } from "../lib/searchSuggestions";
+import { sourceQueryTerms } from "../lib/searchSourceContext";
+import { sourceTargetLabels } from "../lib/sourceTargets";
+import {
+  campaignSuggestionPrompt,
+  draftReplyPrompt,
+  enhancePromptPrompt,
+  generateSearchQueriesPrompt,
+  llmSystemPrompts,
+  rewriteDraftPrompt,
+  scoreOpportunityPrompt,
+  searchSuggestionPrompt,
+  summarizeOpportunityPrompt,
+  type RewriteDraftContext,
+} from "../prompts";
 import { requestJson } from "./httpClient";
 
 interface ChatResponse {
@@ -148,7 +159,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
 
   async suggestCampaign(input: string, campaign?: Campaign) {
     const content = await this.chat(
-      "You fill structured campaign setup forms for one user's local outreach research app. Return strict JSON only.",
+      llmSystemPrompts.suggestCampaign,
       campaignSuggestionPrompt(input, campaign),
       0.2,
     );
@@ -157,7 +168,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
 
   async suggestSearches(campaign: Campaign, existingPrompts: string[] = [], count = 8) {
     const content = await this.chat(
-      "You generate saved-search suggestions for one user's local outreach research app. Return strict JSON only.",
+      llmSystemPrompts.suggestSearches,
       searchSuggestionPrompt(campaign, existingPrompts, count),
       0.35,
     );
@@ -166,31 +177,16 @@ export class OpenAICompatibleProvider implements LLMProvider {
 
   async enhancePrompt(input: string, campaign: Campaign): Promise<string> {
     return this.chat(
-      "You improve outreach research prompts. Return one concise enhanced search intent, no markdown.",
-      `User prompt: ${input}
-
-Search source context:
-${searchSourceContext(campaign)}
-
-Campaign:
-${JSON.stringify(campaign, null, 2)}
-
-Return an enhanced discussion-search prompt that prioritizes helpful manual replies and avoids promotional wording.`,
+      llmSystemPrompts.enhancePrompt,
+      enhancePromptPrompt(input, campaign),
       0.2,
     );
   }
 
   async generateSearchQueries(input: string, campaign: Campaign): Promise<string[]> {
     const content = await this.chat(
-      "You generate web search queries. Return only a JSON array of 4 to 6 strings.",
-      `Prompt: ${input}
-Search source context:
-${searchSourceContext(campaign)}
-Campaign target topics: ${campaign.targetTopics.join(", ")}
-Source targets:
-${sourceTargetContext(campaign) || campaign.targetCommunities.join(", ")}
-
-Return JSON only.`,
+      llmSystemPrompts.generateSearchQueries,
+      generateSearchQueriesPrompt(input, campaign, { includeJsonReminder: true }),
       0.1,
     );
     const parsed = parseJsonArray(content);
@@ -201,73 +197,41 @@ Return JSON only.`,
     opportunity: SearchResult,
     campaign: Campaign,
     globalRules: GlobalRule[],
-  ): Promise<Pick<Opportunity, "summary" | "matchReason" | "fitScore" | "riskScore" | "riskLabel" | "suggestedAction">> {
+    context?: OpportunityScoreContext,
+  ): Promise<OpportunityScore> {
     const content = await this.chat(
-      "You score outreach opportunities for a single human user. Return strict JSON only.",
-      `Campaign:
-${JSON.stringify(campaign, null, 2)}
-
-Global rules:
-${JSON.stringify(globalRules.filter((rule) => rule.enabled), null, 2)}
-
-Thread:
-${JSON.stringify(opportunity, null, 2)}
-
-Return JSON with:
-summary string, matchReason string, fitScore number 0-100, riskScore number 0-100, riskLabel one of low/medium/high, suggestedAction string.
-Never suggest auto-posting.`,
+      llmSystemPrompts.scoreOpportunity,
+      scoreOpportunityPrompt(opportunity, campaign, globalRules, context),
       0.1,
     );
-    const parsed = parseJsonObject<Partial<Opportunity>>(content);
-    const riskScore = Number(parsed.riskScore ?? 50);
-    const riskLabel = parsed.riskLabel === "high" || parsed.riskLabel === "medium" || parsed.riskLabel === "low"
-      ? parsed.riskLabel
-      : riskScore >= 55
-        ? "high"
-        : riskScore >= 28
-          ? "medium"
-          : "low";
+    const parsed = parseJsonObject<Partial<OpportunityScore>>(content);
+    return normalizeOpportunityScore(parsed, opportunity);
+  }
 
-    return {
-      summary: compactText(String(parsed.summary || opportunity.content), 240),
-      matchReason: String(parsed.matchReason || "Relevant discussion that needs manual review."),
-      fitScore: Math.max(0, Math.min(100, Number(parsed.fitScore ?? 50))),
-      riskScore: Math.max(0, Math.min(100, riskScore)),
-      riskLabel,
-      suggestedAction: String(parsed.suggestedAction || "Review manually and reply only if useful."),
-    };
+  async summarizeOpportunity(
+    opportunity: SearchResult,
+    campaign: Campaign,
+    context?: OpportunityScoreContext,
+  ): Promise<string> {
+    return this.chat(
+      llmSystemPrompts.summarizeOpportunity,
+      summarizeOpportunityPrompt(opportunity, campaign, context),
+      0.2,
+    );
   }
 
   async draftReply(thread: ThreadSnapshot, campaign: Campaign, rules: GlobalRule[]): Promise<string> {
     return this.chat(
-      "You draft helpful, non-promotional discussion replies. Never auto-submit. Return reply text only.",
-      `Thread:
-${JSON.stringify(thread, null, 2)}
-
-Campaign:
-${JSON.stringify(campaign, null, 2)}
-
-Rules:
-${JSON.stringify(rules.filter((rule) => rule.enabled), null, 2)}
-
-${campaignReplyGuidance(campaign, rules)}
-
-Draft a concise reply that is useful even without a link. Include at most one allowed link only if it is directly relevant and genuinely helpful.`,
+      llmSystemPrompts.draftReply,
+      draftReplyPrompt(thread, campaign, rules),
       0.4,
     );
   }
 
   async rewriteDraft(draft: string, instruction: string, context?: RewriteDraftContext): Promise<string> {
-    const contextBlock = rewriteDraftContextBlock(context);
     return this.chat(
-      "You rewrite outreach drafts for manual posting. Return reply text only.",
-      `Instruction: ${instruction}
-
-${contextBlock ? `${contextBlock}\n\n` : ""}
-Draft:
-${draft}
-
-Keep it helpful, specific, and non-promotional. Preserve or add at most one allowed link only if directly useful. Never add automation or auto-submit language.`,
+      llmSystemPrompts.rewriteDraft,
+      rewriteDraftPrompt(draft, instruction, context),
       0.4,
     );
   }

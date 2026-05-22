@@ -1,71 +1,10 @@
 import type { AppSettings, AppState, Campaign, GlobalRule, SearchSource } from "../types";
+import { defaultCampaignType } from "./campaignTypes";
+import { defaultLocalLeadFilters } from "../lib/localLeadFilters";
 import { createId, nowIso } from "../lib/utils";
 
 const timestamp = nowIso();
 export const defaultSearchSources: SearchSource[] = ["reddit", "hacker_news", "stackoverflow"];
-
-export const defaultCampaigns: Campaign[] = [
-  {
-    id: "camp_salary_tools",
-    name: "Salary Calculators",
-    description: "Find discussions where people need practical salary, hourly, or cost-of-living help.",
-    websiteUrl: "https://calculatesalary.net",
-    targetAudience: "Workers, contractors, and job seekers comparing pay or take-home income.",
-    enabledSearchSources: defaultSearchSources,
-    sourceTargets: [
-      { id: "target_reddit_ukjobs", source: "reddit", label: "r/UKJobs", enabled: true },
-      { id: "target_reddit_personalfinance", source: "reddit", label: "r/personalfinance", enabled: true },
-      { id: "target_reddit_cscareerquestionseu", source: "reddit", label: "r/cscareerquestionsEU", enabled: true },
-      { id: "target_hn_salary_tools", source: "hacker_news", label: "Hacker News", enabled: true },
-    ],
-    freshnessWindow: "quarter",
-    oldThreadBehavior: "lower_fit_score",
-    excludedThreadPatterns: [],
-    targetTopics: ["salary calculators", "hourly to salary", "take-home pay", "cost of living"],
-    positiveSignals: ["asks for calculator", "compares cities", "needs salary range", "mentions UK pay"],
-    negativeSignals: ["job ad", "recruiter outreach", "explicit no promotion", "legal dispute"],
-    allowedLinks: ["https://calculatesalary.net"],
-    blockedLinks: ["bit.ly", "tinyurl.com", "affiliate"],
-    tonePreferences: "Helpful, specific, plain-spoken, no hype. Lead with useful advice before any link.",
-    noLinkFallbackPreference: "Offer the calculation steps and mention that a calculator can help if allowed.",
-    targetCommunities: ["r/UKJobs", "r/personalfinance", "r/cscareerquestionsEU", "Hacker News"],
-    campaignCooldowns: "Prefer one linked reply per community per day; use no-link replies when uncertain.",
-    searchSuggestions: [],
-    enabled: true,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  },
-  {
-    id: "camp_invoice_templates",
-    name: "Invoice Templates",
-    description: "Find people asking for invoice examples, editable templates, or freelance admin help.",
-    websiteUrl: "https://example.com/invoice-template",
-    targetAudience: "Freelancers, consultants, and small business owners creating invoices.",
-    enabledSearchSources: ["reddit", "stackoverflow", "custom_web"],
-    sourceTargets: [
-      { id: "target_reddit_freelance", source: "reddit", label: "r/freelance", enabled: true },
-      { id: "target_reddit_smallbusiness", source: "reddit", label: "r/smallbusiness", enabled: true },
-      { id: "target_stackoverflow_invoice", source: "stackoverflow", label: "invoice", tags: ["invoice"], enabled: true },
-      { id: "target_custom_indiehackers", source: "custom_web", label: "Indie Hackers", url: "https://www.indiehackers.com", enabled: true },
-    ],
-    freshnessWindow: "year",
-    oldThreadBehavior: "allow_warn",
-    excludedThreadPatterns: [],
-    targetTopics: ["invoice template", "freelance invoice", "payment terms", "client billing"],
-    positiveSignals: ["asks for template", "needs editable example", "mentions freelance client"],
-    negativeSignals: ["tax advice", "legal demand", "payment dispute"],
-    allowedLinks: ["https://example.com/invoice-template"],
-    blockedLinks: ["affiliate", "coupon", "download wall"],
-    tonePreferences: "Concise, practical, non-promotional. Avoid claiming tax or legal certainty.",
-    noLinkFallbackPreference: "Give a short invoice structure and offer to share a template if links are welcome.",
-    targetCommunities: ["r/freelance", "r/smallbusiness", "Indie Hackers"],
-    campaignCooldowns: "Avoid repeated template wording in the same community.",
-    searchSuggestions: [],
-    enabled: true,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  },
-];
 
 export const defaultGlobalRules: GlobalRule[] = [
   {
@@ -204,6 +143,8 @@ export const defaultSettings: AppSettings = {
   provider: "ollama",
   openAiCompatibleBaseUrl: "http://localhost:11434/v1",
   openAiCompatibleApiKey: "",
+  googlePlacesApiKey: "",
+  localBusinessDefaultLocation: "",
   llmModel: "qwen3-coder:latest",
   requestTimeoutMs: 45000,
   searchProvider: "agent_search",
@@ -222,11 +163,13 @@ export function createEmptyCampaign(name = ""): Campaign {
   return {
     id: createId("camp"),
     name,
+    type: defaultCampaignType,
     description: "",
     websiteUrl: "",
     targetAudience: "",
     enabledSearchSources: defaultSearchSources,
     sourceTargets: [],
+    localLeadFilters: defaultLocalLeadFilters,
     freshnessWindow: "quarter",
     oldThreadBehavior: "lower_fit_score",
     excludedThreadPatterns: [],
@@ -264,16 +207,16 @@ export function createBlankRule(priority: number): GlobalRule {
 }
 
 export const defaultAppState: AppState = {
-  campaigns: defaultCampaigns,
+  campaigns: [],
   globalRules: defaultGlobalRules,
   campaignRules: [],
   searchRuns: [],
   opportunities: [],
+  localLeadProfiles: [],
   threadSnapshots: [],
   drafts: [],
   history: [],
   linkUsage: [],
   llmRuns: [],
   settings: defaultSettings,
-  selectedCampaignId: defaultCampaigns[0]?.id,
 };

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Ellipsis,
   FileText,
+  Loader2,
   Pencil,
   Plus,
   Search,
@@ -19,10 +20,14 @@ import {
   sidebarSearchRunPageSize,
   views,
 } from "../../data/appOptions";
+import type { CampaignAnalysisIndicator } from "../../hooks/useCampaignAnalysisIndicators";
+import { useCampaignAnalysisIndicators } from "../../hooks/useCampaignAnalysisIndicators";
+import { isLocalBusinessOnlyCampaign } from "../../lib/localBusinessCampaign";
 import { groupSearchRunsBySavedSearch, searchRunLabel } from "../../lib/searchRuns";
 import { cn } from "../../lib/utils";
 import type {
   Campaign,
+  CampaignAssistantTask,
   CampaignCreateStep,
   CampaignFormTab,
   SearchRun,
@@ -51,17 +56,20 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "../ui/sidebar";
+import { AssistantTaskIndicator } from "./assistant-task-indicator";
 import { SectionSidebar } from "./section-sidebar";
 
 function SettingsSidebar({
   activeSection,
   onSectionChange,
   onBack,
+  assistantTask,
   variant,
 }: {
   activeSection: SettingsSectionKey;
   onSectionChange: (section: SettingsSectionKey) => void;
   onBack: () => void;
+  assistantTask?: SidebarAssistantTask;
   variant?: "inset";
 }) {
   return (
@@ -72,9 +80,25 @@ function SettingsSidebar({
       activeKey={activeSection}
       onKeyChange={onSectionChange}
       onBack={onBack}
+      assistantTask={assistantTask}
       variant={variant}
     />
   );
+}
+
+type SidebarAssistantTask = {
+  title: string;
+  detail: string;
+  status: CampaignAssistantTask["status"];
+  onClick: () => void;
+};
+
+function campaignSectionLabel(label: string, key: CampaignCreateStep | CampaignFormTab, localBusinessOnly: boolean) {
+  if (!localBusinessOnly) return label;
+  if (key === "search") return "Places";
+  if (key === "filters") return "Lead filters";
+  if (key === "reply") return "Outreach";
+  return label;
 }
 
 function CampaignSettingsSidebar({
@@ -82,22 +106,30 @@ function CampaignSettingsSidebar({
   activeSection,
   onSectionChange,
   onBack,
+  assistantTask,
   variant,
 }: {
   campaign?: Campaign;
   activeSection: CampaignFormTab;
   onSectionChange: (section: CampaignFormTab) => void;
   onBack: () => void;
+  assistantTask?: SidebarAssistantTask;
   variant?: "inset";
 }) {
+  const localBusinessOnly = campaign ? isLocalBusinessOnlyCampaign(campaign) : false;
   return (
     <SectionSidebar
       title="Campaign setup"
       description={campaign?.name || "Configure campaign"}
-      items={campaignFormTabs.map((tab) => ({ key: tab.id, label: tab.label, icon: tab.icon }))}
+      items={campaignFormTabs.map((tab) => ({
+        key: tab.id,
+        label: campaignSectionLabel(tab.label, tab.id, localBusinessOnly),
+        icon: tab.icon,
+      }))}
       activeKey={activeSection}
       onKeyChange={onSectionChange}
       onBack={onBack}
+      assistantTask={assistantTask}
       variant={variant}
     />
   );
@@ -108,22 +140,30 @@ function CampaignCreateSidebar({
   activeStep,
   onStepChange,
   onBack,
+  assistantTask,
   variant,
 }: {
   campaign: Campaign;
   activeStep: CampaignCreateStep;
   onStepChange: (step: CampaignCreateStep) => void;
   onBack: () => void;
+  assistantTask?: SidebarAssistantTask;
   variant?: "inset";
 }) {
+  const localBusinessOnly = isLocalBusinessOnlyCampaign(campaign);
   return (
     <SectionSidebar
       title="New campaign"
       description={campaign.name || "Campaign setup"}
-      items={campaignCreateSteps.map((step) => ({ key: step.id, label: step.label, icon: step.icon }))}
+      items={campaignCreateSteps.map((step) => ({
+        key: step.id,
+        label: campaignSectionLabel(step.label, step.id, localBusinessOnly),
+        icon: step.icon,
+      }))}
       activeKey={activeStep}
       onKeyChange={onStepChange}
       onBack={onBack}
+      assistantTask={assistantTask}
       variant={variant}
     />
   );
@@ -131,9 +171,11 @@ function CampaignCreateSidebar({
 
 function CampaignListSidebar({
   onBack,
+  assistantTask,
   variant,
 }: {
   onBack: () => void;
+  assistantTask?: SidebarAssistantTask;
   variant?: "inset";
 }) {
   return (
@@ -144,8 +186,55 @@ function CampaignListSidebar({
       activeKey="all"
       onKeyChange={() => undefined}
       onBack={onBack}
+      assistantTask={assistantTask}
       variant={variant}
     />
+  );
+}
+
+function CampaignAssistantTaskButton({
+  task,
+  onClick,
+  compact = false,
+}: {
+  task: CampaignAssistantTask;
+  onClick: () => void;
+  compact?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "flex min-w-0 items-start gap-2 rounded-md border border-border/70 bg-white px-2 py-2 text-left text-xs shadow-sm transition hover:border-border hover:bg-white",
+        task.status === "running" && "border-blue-200 bg-blue-50/80 shadow-[0_0_0_1px_rgba(37,99,235,0.08)]",
+        compact && "mx-2",
+      )}
+      title={task.detail}
+      onClick={onClick}
+    >
+      <AssistantTaskIndicator status={task.status} className="mt-0.5" />
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="truncate font-medium">{task.title}</span>
+        <span className="truncate text-muted-foreground">{task.detail}</span>
+      </span>
+    </button>
+  );
+}
+
+function CampaignAnalysisBadge({ indicator }: { indicator: CampaignAnalysisIndicator }) {
+  const title = indicator.analyzingCount
+    ? `${indicator.analyzingCount} analyzing${indicator.pendingCount ? `, ${indicator.pendingCount} queued` : ""}`
+    : `${indicator.pendingCount} queued`;
+
+  return (
+    <span
+      className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-1.5 text-[11px] font-medium text-violet-700"
+      title={`AI analysis: ${title}`}
+      aria-label={`AI analysis: ${title}`}
+    >
+      <AssistantTaskIndicator status="running" className="h-3 w-3 bg-transparent text-violet-700" />
+      <span className="tabular-nums">{indicator.activeCount}</span>
+    </span>
   );
 }
 
@@ -204,6 +293,8 @@ export function AppSidebar({
   searchRuns,
   selectedCampaignId,
   selectedSearchRunId,
+  isRunning,
+  runningSearchViewIds = [],
   newSearchCampaignId,
   view,
   variant,
@@ -213,6 +304,7 @@ export function AppSidebar({
   isEditingCampaign,
   newCampaignStep,
   newCampaignDraft,
+  campaignAssistantTask,
   onViewChange,
   onSettingsSectionChange,
   onSettingsBack,
@@ -225,11 +317,14 @@ export function AppSidebar({
   onStartCampaignSearch,
   onSelectSearchRun,
   onDeleteSearchRun,
+  onOpenCampaignAssistantTask,
 }: {
   campaigns: Campaign[];
   searchRuns: SearchRun[];
   selectedCampaignId?: string;
   selectedSearchRunId?: string;
+  isRunning?: boolean;
+  runningSearchViewIds?: string[];
   newSearchCampaignId?: string;
   view: ViewKey;
   variant?: "inset";
@@ -239,6 +334,7 @@ export function AppSidebar({
   isEditingCampaign: boolean;
   newCampaignStep: CampaignCreateStep;
   newCampaignDraft: Campaign;
+  campaignAssistantTask?: CampaignAssistantTask;
   onViewChange: (view: ViewKey) => void;
   onSettingsSectionChange: (section: SettingsSectionKey) => void;
   onSettingsBack: () => void;
@@ -251,12 +347,22 @@ export function AppSidebar({
   onStartCampaignSearch: (campaignId: string) => void;
   onSelectSearchRun: (campaignId: string, runId: string) => void;
   onDeleteSearchRun: (campaignId: string, runId: string) => void;
+  onOpenCampaignAssistantTask: () => void;
 }) {
   const [visibleRunCounts, setVisibleRunCounts] = useState<Record<string, number>>({});
+  const campaignAnalysisIndicators = useCampaignAnalysisIndicators();
   const openSettingsSection = (section: SettingsSectionKey) => {
     onSettingsSectionChange(section);
     onViewChange("settings");
   };
+  const sidebarAssistantTask = campaignAssistantTask
+    ? {
+        title: campaignAssistantTask.title,
+        detail: campaignAssistantTask.detail,
+        status: campaignAssistantTask.status,
+        onClick: onOpenCampaignAssistantTask,
+      }
+    : undefined;
   const savedSearchesByCampaign = useMemo(() => {
     const grouped = new Map<string, ReturnType<typeof groupSearchRunsBySavedSearch>>();
     for (const run of searchRuns) {
@@ -278,6 +384,7 @@ export function AppSidebar({
         activeSection={settingsSection}
         onSectionChange={onSettingsSectionChange}
         onBack={onSettingsBack}
+        assistantTask={sidebarAssistantTask}
       />
     );
   }
@@ -290,6 +397,7 @@ export function AppSidebar({
         activeStep={newCampaignStep}
         onStepChange={onNewCampaignStep}
         onBack={onCampaignBack}
+        assistantTask={sidebarAssistantTask}
       />
     );
   }
@@ -302,12 +410,13 @@ export function AppSidebar({
         activeSection={campaignSection}
         onSectionChange={onCampaignSectionChange}
         onBack={onCampaignBack}
+        assistantTask={sidebarAssistantTask}
       />
     );
   }
 
   if (view === "campaigns") {
-    return <CampaignListSidebar variant={variant} onBack={onCampaignBack} />;
+    return <CampaignListSidebar variant={variant} onBack={onCampaignBack} assistantTask={sidebarAssistantTask} />;
   }
 
   return (
@@ -337,6 +446,11 @@ export function AppSidebar({
               <span className="truncate">New campaign</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          {campaignAssistantTask ? (
+            <SidebarMenuItem>
+              <CampaignAssistantTaskButton task={campaignAssistantTask} onClick={onOpenCampaignAssistantTask} />
+            </SidebarMenuItem>
+          ) : null}
         </SidebarMenu>
       </SidebarHeader>
 
@@ -372,6 +486,14 @@ export function AppSidebar({
               const campaignSavedSearches = savedSearchesByCampaign.get(campaign.id) || [];
               const isSelectedCampaign = selectedCampaignId === campaign.id;
               const isDraftingNewSearch = newSearchCampaignId === campaign.id;
+              const isCampaignSearchRunning = Boolean(
+                isRunning && campaignSavedSearches.some((search) => runningSearchViewIds.includes(search.id)),
+              );
+              const isCampaignAssistantTarget = campaignAssistantTask?.campaignId === campaign.id;
+              const campaignAssistantForRow = isCampaignAssistantTarget ? campaignAssistantTask : undefined;
+              const campaignAnalysisIndicator = campaignAnalysisIndicators[campaign.id];
+              const shouldShowSavedSearchList = campaignSavedSearches.length > 1;
+              const shouldShowNewSearchDraft = isDraftingNewSearch && campaignSavedSearches.length > 1;
               const selectedRunIndex = campaignSavedSearches.findIndex((search) => search.id === selectedSearchRunId);
               const visibleRunCount = Math.max(
                 visibleRunCounts[campaign.id] || sidebarSearchRunPageSize,
@@ -398,6 +520,15 @@ export function AppSidebar({
                           <span className="truncate text-[13px] font-medium">{campaign.name}</span>
                           <span className="truncate text-xs text-muted-foreground">{campaign.description}</span>
                         </span>
+                        {isCampaignSearchRunning && !shouldShowSavedSearchList ? (
+                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
+                        ) : null}
+                        {campaignAssistantForRow ? (
+                          <AssistantTaskIndicator status={campaignAssistantForRow.status} />
+                        ) : null}
+                        {campaignAnalysisIndicator?.activeCount ? (
+                          <CampaignAnalysisBadge indicator={campaignAnalysisIndicator} />
+                        ) : null}
                         {!campaign.enabled ? <Badge tone="muted">Off</Badge> : null}
                       </button>
                       <button
@@ -425,9 +556,12 @@ export function AppSidebar({
                         <Plus className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                    {isDraftingNewSearch || campaignSavedSearches.length ? (
+                    {shouldShowNewSearchDraft || shouldShowSavedSearchList || campaignAssistantForRow ? (
                       <div className="ml-5 grid gap-0.5 border-l border-border/70 pb-2 pl-2">
-                        {isDraftingNewSearch ? (
+                        {campaignAssistantForRow ? (
+                          <CampaignAssistantTaskButton task={campaignAssistantForRow} onClick={onOpenCampaignAssistantTask} />
+                        ) : null}
+                        {shouldShowNewSearchDraft ? (
                           <button
                             type="button"
                             className="flex min-w-0 items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-left text-xs font-medium text-foreground"
@@ -437,7 +571,9 @@ export function AppSidebar({
                             <span className="min-w-0 flex-1 truncate">New search draft</span>
                           </button>
                         ) : null}
-                        {visibleCampaignRuns.map((savedSearch, index) => (
+                        {visibleCampaignRuns.map((savedSearch, index) => {
+                          const isSearchRunning = Boolean(isRunning && runningSearchViewIds.includes(savedSearch.id));
+                          return (
                           <div
                             key={savedSearch.id}
                             className={cn(
@@ -449,22 +585,31 @@ export function AppSidebar({
                           >
                             <button
                               type="button"
-                              title={`${searchRunLabel(savedSearch.latestRun)} - ${savedSearch.runs.length} check${savedSearch.runs.length === 1 ? "" : "s"}`}
+                              title={
+                                isSearchRunning
+                                  ? `Searching ${savedSearch.originalPrompt}`
+                                  : `${searchRunLabel(savedSearch.latestRun)} - ${savedSearch.runs.length} check${savedSearch.runs.length === 1 ? "" : "s"}`
+                              }
                               className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs outline-none"
                               onClick={() => onSelectSearchRun(campaign.id, savedSearch.id)}
                             >
-                              <Search className="h-3.5 w-3.5 shrink-0" />
+                              {isSearchRunning ? (
+                                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                              ) : (
+                                <Search className="h-3.5 w-3.5 shrink-0" />
+                              )}
                               <span className="min-w-0 flex-1 truncate">
                                 {index === 0 ? "Latest: " : ""}
                                 {savedSearch.originalPrompt}
                               </span>
-                              <span className="shrink-0 tabular-nums">{savedSearch.resultCount}</span>
+                              <span className="shrink-0 tabular-nums">{isSearchRunning ? "..." : savedSearch.resultCount}</span>
                             </button>
                             <button
                               type="button"
-                              title="Remove saved search and its saved results"
+                              title={isSearchRunning ? "Search is running" : "Remove saved search and its saved results"}
                               aria-label={`Remove saved search ${savedSearch.originalPrompt}`}
-                              className="mr-1 rounded-md p-1 text-muted-foreground opacity-0 transition hover:bg-background hover:text-destructive focus:opacity-100 group-hover/run:opacity-100"
+                              disabled={isSearchRunning}
+                              className="mr-1 rounded-md p-1 text-muted-foreground opacity-0 transition hover:bg-background hover:text-destructive focus:opacity-100 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-muted-foreground group-hover/run:opacity-100"
                               onClick={(event) => {
                                 event.stopPropagation();
                                 onDeleteSearchRun(campaign.id, savedSearch.id);
@@ -473,7 +618,8 @@ export function AppSidebar({
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
-                        ))}
+                          );
+                        })}
                         {hiddenRunCount ? (
                           <button
                             type="button"

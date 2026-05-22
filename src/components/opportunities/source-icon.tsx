@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { MapPin, Search } from "lucide-react";
 import { cn } from "../../lib/utils";
 
 function RedditLogoIcon({ className }: { className?: string }) {
@@ -65,6 +65,14 @@ function sourceIconMeta(source: string) {
     return {
       icon: StackOverflowLogoIcon,
       className: "bg-orange-50 text-orange-600 ring-orange-200",
+      iconClassName: "h-3.5 w-3.5",
+      compactIconClassName: "h-3 w-3",
+    };
+  }
+  if (normalized.includes("local") || normalized.includes("place") || normalized.includes("maps")) {
+    return {
+      icon: MapPin,
+      className: "bg-emerald-50 text-emerald-700 ring-emerald-200",
       iconClassName: "h-3.5 w-3.5",
       compactIconClassName: "h-3 w-3",
     };

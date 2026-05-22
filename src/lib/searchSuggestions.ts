@@ -1,9 +1,15 @@
-import type { Campaign, SearchSource, SearchSuggestion, SearchSuggestionKind } from "../types";
-import { sourceLabels, sourceTargetContext } from "./sourceTargets";
-import { createId, uniqueStrings } from "./utils";
+import type { SearchSource, SearchSuggestion, SearchSuggestionKind } from "../types";
+import { createId } from "./utils";
 
 const allowedKinds: SearchSuggestionKind[] = ["core", "fresh", "source"];
-const allowedSources: SearchSource[] = ["reddit", "hacker_news", "stackoverflow", "facebook_groups", "custom_web"];
+const allowedSources: SearchSource[] = [
+  "reddit",
+  "hacker_news",
+  "stackoverflow",
+  "facebook_groups",
+  "custom_web",
+  "google_places",
+];
 
 function cleanString(value: unknown) {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
@@ -67,56 +73,4 @@ export function mergeSearchSuggestions(current: SearchSuggestion[] = [], next: S
   return merged.slice(0, 36);
 }
 
-export function searchSuggestionPrompt(campaign: Campaign, existingPrompts: string[] = [], count = 8) {
-  const promptCount = Math.max(4, Math.min(count, 12));
-  const existing = uniqueStrings([
-    ...existingPrompts,
-    ...(campaign.searchSuggestions || []).map((suggestion) => suggestion.query),
-  ]);
-
-  return `Generate ${promptCount} high-quality saved-search suggestions for this Outreach Workbench campaign.
-
-Return strict JSON only: an array of objects.
-
-Each object must use:
-{
-  "query": string,
-  "reason": string,
-  "kind": "core" | "fresh" | "source",
-  "source": optional one of "reddit", "hacker_news", "stackoverflow", "facebook_groups", "custom_web"
-}
-
-Guidelines:
-- These are search prompts a human can run to find discussion threads where a helpful manual reply may fit.
-- Be specific to the campaign's audience, topics, sources, target communities, countries, and intent.
-- Avoid duplicating existing saved searches or suggestions.
-- Prefer natural language that real users would write in posts.
-- Include a balanced mix of core searches, fresh/latest angles, and source-specific searches.
-- Source-specific suggestions should include the source field and should reflect enabled sources only.
-- Do not include spammy, salesy, or promotional wording.
-- Do not include URLs unless the user is clearly searching for a specific public thread URL.
-
-Enabled sources:
-${campaign.enabledSearchSources.map((source) => `${source}: ${sourceLabels[source]}`).join("\n")}
-
-Source targets:
-${sourceTargetContext(campaign) || "None"}
-
-Existing saved searches and suggestions to avoid:
-${existing.length ? existing.map((item) => `- ${item}`).join("\n") : "None"}
-
-Campaign:
-${JSON.stringify(
-  {
-    name: campaign.name,
-    description: campaign.description,
-    targetAudience: campaign.targetAudience,
-    targetTopics: campaign.targetTopics,
-    positiveSignals: campaign.positiveSignals,
-    negativeSignals: campaign.negativeSignals,
-    freshnessWindow: campaign.freshnessWindow,
-  },
-  null,
-  2,
-)}`;
-}
+export { searchSuggestionPrompt } from "../prompts";

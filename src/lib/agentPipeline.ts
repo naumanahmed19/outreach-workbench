@@ -3,24 +3,34 @@ import type {
   Campaign,
   CampaignFreshnessWindow,
   LLMRun,
-  OldThreadBehavior,
+  LocalLeadProfile,
   Opportunity,
+  OpportunityRelevance,
+  OpportunityRelevanceDimension,
+  OpportunityScoreContext,
   PipelineProgressEvent,
   PipelineResult,
   SearchResult,
   ThreadSnapshot,
 } from "../types";
 import type { LLMProvider, SearchProvider } from "../providers/interfaces";
+import { campaignTypePromptContext } from "../data/campaignTypes";
 import { debugLog, debugWarn } from "./debug";
 import { extractUrls, searchResultFromUrl } from "./discussionUrls";
+import { hasNoWebsiteLeadIntent, normalizeLocalLeadFilters } from "./localLeadFilters";
+import { clampScore } from "./opportunityScoring";
 import { applyRuleEffects, evaluateCampaignRules, evaluateGlobalRules } from "./rules";
-import { searchSourceContext, sourceQueryTerms } from "./searchSourceContext";
-import { sourceTargetContext, sourceTargetLabels } from "./sourceTargets";
+import { searchSourceContext } from "./searchSourceContext";
+import { sourceLabels, sourceTargetLabels } from "./sourceTargets";
 import { compactText, createId, nowIso, uniqueStrings } from "./utils";
+import { pipelineSearchBriefPrompt } from "../prompts";
+import { createCampaignSearchPlan, searchStrategyForCampaign } from "../searchSources";
+import { compactQueryText } from "../searchSources/shared/queryText";
 
 function campaignTraceContext(campaign: Campaign) {
   return {
     campaign: campaign.name,
+    type: campaignTypePromptContext(campaign.type),
     targetAudience: campaign.targetAudience,
     targetTopics: campaign.targetTopics,
     targetCommunities: campaign.targetCommunities,
@@ -49,76 +59,6 @@ const freshnessWindowLabels: Record<CampaignFreshnessWindow, string> = {
   year: "last year",
   all: "any time",
 };
-
-const oldThreadBehaviorLabels: Record<OldThreadBehavior, string> = {
-  hide: "hide old threads",
-  lower_fit_score: "lower fit score for old threads",
-  mark_risk_high: "mark old threads high risk",
-  allow_warn: "allow old threads with a warning",
-};
-
-function compactQueryText(value: string) {
-  return value
-    .replace(/[.*+?^${}()|[\]\\]/g, " ")
-    .replace(/["'`]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function shortPromptQuery(prompt: string) {
-  const cleaned = compactQueryText(
-    prompt
-      .replace(/^find\s+(?:broader\s+related\s+)?(?:relevant\s+)?discussion\s+threads\s+for\s*/i, "")
-      .replace(/\b(?:audience|topics|preferred source targets|exclude|freshness|old threads):.*$/i, ""),
-  );
-  const words = cleaned.split(/\s+/).filter(Boolean);
-  return cleaned.length <= 90 && words.length <= 10 ? cleaned : "";
-}
-
-function topicLevelQueries(values: string[]) {
-  return values.flatMap((value) => Array.from(value.matchAll(/\b(?:A1|A2|B1|B2|C1|C2|NT2)\b/gi)).map((match) => match[0].toUpperCase()));
-}
-
-function fallbackQueries(prompt: string, _enhancedPrompt: string, campaign: Campaign) {
-  const promptQuery = shortPromptQuery(prompt.trim());
-  const topics = campaign.targetTopics.map(compactQueryText).filter((topic) => topic.length > 1);
-  const positiveSignals = campaign.positiveSignals
-    .map(compactQueryText)
-    .filter((signal) => signal.length > 2 && signal.length <= 60)
-    .slice(0, 4);
-  const targetLabels = sourceTargetLabels(campaign).map(compactQueryText).filter((target) => target.length > 1);
-  const campaignName = compactQueryText(campaign.name);
-
-  return uniqueStrings([
-    promptQuery,
-    ...topics,
-    ...topicLevelQueries([...campaign.targetTopics, campaign.name, prompt]),
-    ...positiveSignals,
-    ...targetLabels.slice(0, 3),
-    campaignName,
-    `${campaignName} discussion`,
-    ...sourceQueryTerms(campaign).slice(0, 3).map((term) => [topics[0] || campaignName, term].filter(Boolean).join(" ")),
-  ].filter(Boolean)).slice(0, 8);
-}
-
-function searchBrief(prompt: string, campaign: Campaign) {
-  const userPrompt = prompt.trim() || "Run this campaign using its saved audience, topics, signals, sources, and communities.";
-  const lines = [
-    `User prompt: ${userPrompt}`,
-    `Campaign: ${campaign.name}`,
-    campaign.targetAudience ? `Target audience: ${campaign.targetAudience}` : "",
-    campaign.targetTopics.length ? `Target topics: ${campaign.targetTopics.join(", ")}` : "",
-    campaign.positiveSignals.length ? `Positive signals: ${campaign.positiveSignals.join(", ")}` : "",
-    campaign.negativeSignals.length ? `Avoid: ${campaign.negativeSignals.join(", ")}` : "",
-    campaign.excludedThreadPatterns.length ? `Exclude thread patterns: ${campaign.excludedThreadPatterns.join(", ")}` : "",
-    sourceTargetContext(campaign) ? `Source-specific targets:\n${sourceTargetContext(campaign)}` : "",
-    `Freshness window: ${freshnessWindowLabels[campaign.freshnessWindow]}.`,
-    `Old thread handling: ${oldThreadBehaviorLabels[campaign.oldThreadBehavior]}.`,
-    `Selected sources: ${searchSourceContext(campaign)}`,
-    "Return actual discussion threads only. Final posting is manual.",
-  ].filter(Boolean);
-  return lines.join("\n");
-}
 
 function normalizedExclusionPatterns(campaign: Campaign) {
   return uniqueStrings(campaign.excludedThreadPatterns.map((pattern) => pattern.trim().toLowerCase()))
@@ -271,14 +211,131 @@ function countMatches(text: string, values: string[]) {
     .filter((value) => text.includes(value.toLowerCase()));
 }
 
+const signalStopWords = new Set([
+  "about",
+  "after",
+  "again",
+  "also",
+  "and",
+  "are",
+  "based",
+  "best",
+  "campaign",
+  "discussion",
+  "find",
+  "for",
+  "from",
+  "have",
+  "into",
+  "latest",
+  "more",
+  "new",
+  "people",
+  "relevant",
+  "search",
+  "show",
+  "that",
+  "the",
+  "their",
+  "thread",
+  "threads",
+  "this",
+  "with",
+  "you",
+]);
+
+function signalTermsFromText(value: string, max = 10) {
+  return uniqueStrings(
+    compactQueryText(value)
+      .toLowerCase()
+      .split(/\s+/)
+      .map((term) => term.trim())
+      .filter((term) => term.length > 1 && !signalStopWords.has(term)),
+  ).slice(0, max);
+}
+
+function scoreFromMatches(matches: string[], signalCount: number, fallback = 62) {
+  if (!signalCount) return fallback;
+  if (!matches.length) return 28;
+  const breadthBonus = Math.min(matches.length / Math.min(signalCount, 6), 1) * 30;
+  return clampScore(44 + Math.min(matches.length, 4) * 8 + breadthBonus, fallback);
+}
+
+function ageLabelToDays(label: string) {
+  const normalized = label.toLowerCase();
+  const match = normalized.match(/(\d+(?:\.\d+)?)\s*(m|min|h|hr|d|day|w|wk|mo|month|y|yr)/);
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  if (!Number.isFinite(value)) return undefined;
+  const unit = match[2];
+  if (unit === "m" || unit === "min") return value / 1440;
+  if (unit === "h" || unit === "hr") return value / 24;
+  if (unit === "d" || unit === "day") return value;
+  if (unit === "w" || unit === "wk") return value * 7;
+  if (unit === "mo" || unit === "month") return value * 30;
+  return value * 365;
+}
+
+function freshnessScoreFor(result: Awaited<ReturnType<SearchProvider["search"]>>[number], campaign: Campaign) {
+  const windowDays = freshnessWindowDays[campaign.freshnessWindow];
+  if (!windowDays) return 78;
+  const ageDays = ageLabelToDays(result.ageLabel);
+  if (ageDays === undefined) return 55;
+  if (ageDays <= windowDays) return 92;
+  const overageRatio = Math.min((ageDays - windowDays) / Math.max(windowDays, 1), 2);
+  const staleScore = 78 - overageRatio * 28;
+  return clampScore(campaign.oldThreadBehavior === "allow_warn" ? staleScore + 10 : staleScore, 45);
+}
+
+function dimension(
+  key: OpportunityRelevanceDimension["key"],
+  label: string,
+  score: number,
+  evidence: string,
+): OpportunityRelevanceDimension {
+  return {
+    key,
+    label,
+    score: clampScore(score),
+    evidence: compactText(evidence, 120),
+  };
+}
+
 function fastScoreOpportunity(
   result: Awaited<ReturnType<SearchProvider["search"]>>[number],
   campaign: Campaign,
+  context: OpportunityScoreContext,
 ): Awaited<ReturnType<LLMProvider["scoreOpportunity"]>> {
   const text = `${result.title} ${result.community} ${result.source} ${result.content}`.toLowerCase();
+  const isLocalLead = Boolean(result.localLead);
+  const localLeadFilters = normalizeLocalLeadFilters(campaign.localLeadFilters);
+  const wantsNoWebsite = isLocalLead && (
+    localLeadFilters.preferNoWebsite ||
+    hasNoWebsiteLeadIntent(
+      [
+        context.searchPrompt,
+        context.enhancedPrompt,
+        ...(context.generatedQueries || []),
+        campaign.description,
+        ...campaign.targetTopics,
+        ...campaign.positiveSignals,
+        ...campaign.negativeSignals,
+      ].join(" "),
+    )
+  );
+  const localLeadHasWebsite = Boolean(result.localLead?.website);
+  const localLeadMissingRequiredPhone = Boolean(isLocalLead && localLeadFilters.requirePhone && !result.localLead?.phone);
+  const searchTerms = uniqueStrings([
+    ...signalTermsFromText(context.searchPrompt),
+    ...(context.generatedQueries || []).flatMap((query) => signalTermsFromText(query, 4)),
+  ]).slice(0, 12);
+  const audienceTerms = signalTermsFromText(campaign.targetAudience, 8);
+  const positiveSignals = wantsNoWebsite
+    ? campaign.positiveSignals.filter((signal) => !/\b(?:has\s+)?web\s*site\b|\b(?:has\s+)?website\b/i.test(signal))
+    : campaign.positiveSignals;
   const positiveMatches = countMatches(text, [
     ...campaign.targetTopics,
-    ...campaign.positiveSignals,
+    ...positiveSignals,
     ...campaign.targetCommunities,
     ...sourceTargetLabels(campaign),
   ]);
@@ -292,23 +349,116 @@ function fastScoreOpportunity(
     "no self-promo",
   ]);
   const sensitiveMatches = countMatches(text, ["legal advice", "medical advice", "tax advice", "financial advice", "guaranteed"]);
-  const fitScore = Math.max(0, Math.min(100, 45 + positiveMatches.length * 9 - negativeMatches.length * 14));
+  const searchMatches = countMatches(text, searchTerms);
+  const audienceMatches = countMatches(text, audienceTerms);
+  const sourceSignals = uniqueStrings([
+    ...sourceTargetLabels(campaign),
+    ...campaign.targetCommunities,
+    ...campaign.enabledSearchSources.flatMap((source) => [source, sourceLabels[source]]),
+  ]);
+  const sourceMatches = countMatches(text, sourceSignals);
+  const searchIntentScore = scoreFromMatches(searchMatches, searchTerms.length, 68);
+  const campaignFitScore = scoreFromMatches(positiveMatches, campaign.targetTopics.length + campaign.positiveSignals.length, 64);
+  const audienceFitScore = scoreFromMatches(audienceMatches, audienceTerms.length, 62);
+  const sourceFitScore = sourceMatches.length || campaign.enabledSearchSources.some((source) => source === result.source) ? 82 : 55;
+  const freshnessScore = isLocalLead ? 86 : freshnessScoreFor(result, campaign);
+  const noWebsiteFitScore = wantsNoWebsite
+    ? localLeadHasWebsite
+      ? 34
+      : 100
+    : undefined;
+  const adjustedCampaignFitScore = noWebsiteFitScore === undefined
+    ? campaignFitScore
+    : localLeadHasWebsite
+      ? Math.min(campaignFitScore, 54)
+      : Math.max(campaignFitScore, 92);
+  const fitScore = clampScore(
+    searchIntentScore * 0.36 +
+      adjustedCampaignFitScore * 0.28 +
+      audienceFitScore * 0.16 +
+      sourceFitScore * 0.1 +
+      freshnessScore * 0.1 -
+      negativeMatches.length * 12 +
+      (wantsNoWebsite ? (localLeadHasWebsite ? -28 : 14) : 0) -
+      (localLeadMissingRequiredPhone ? 22 : 0),
+  );
   const riskScore = Math.max(0, Math.min(100, 12 + negativeMatches.length * 18 + sensitiveMatches.length * 16));
   const riskLabel = riskScore >= 55 ? "high" : riskScore >= 28 ? "medium" : "low";
-  const matched = positiveMatches.slice(0, 4);
+  const matched = uniqueStrings([
+    ...(wantsNoWebsite && !localLeadHasWebsite ? ["no website listed"] : []),
+    ...searchMatches,
+    ...positiveMatches,
+    ...audienceMatches,
+  ]).slice(0, 4);
+  const concerns = uniqueStrings([
+    ...(wantsNoWebsite && localLeadHasWebsite ? ["website is listed"] : []),
+    ...(localLeadMissingRequiredPhone ? ["phone missing"] : []),
+    ...negativeMatches,
+    ...sensitiveMatches,
+  ]).slice(0, 4);
+  const relevance: OpportunityRelevance = {
+    dimensions: [
+      dimension(
+        "search_intent",
+        "Search intent",
+        searchIntentScore,
+        searchMatches.length
+          ? `Matches this search through ${searchMatches.slice(0, 3).join(", ")}.`
+          : `Weak direct overlap with "${compactText(context.searchPrompt || campaign.name, 70)}".`,
+      ),
+      dimension(
+        "campaign_fit",
+        "Campaign fit",
+        adjustedCampaignFitScore,
+        wantsNoWebsite
+          ? localLeadHasWebsite
+            ? "The search asks for leads without websites, but this listing has a website."
+            : "The search asks for leads without websites, and no website is listed in Places."
+          : positiveMatches.length
+          ? `Matches campaign signals ${positiveMatches.slice(0, 3).join(", ")}.`
+          : "Limited match against saved topics or positive signals.",
+      ),
+      dimension(
+        "audience_fit",
+        "Audience",
+        audienceFitScore,
+        audienceMatches.length
+          ? `Audience terms found: ${audienceMatches.slice(0, 3).join(", ")}.`
+          : "Audience is inferred from the broader campaign context.",
+      ),
+      dimension(
+        "source_fit",
+        "Source",
+        sourceFitScore,
+        sourceMatches.length ? `Source or target match: ${sourceMatches.slice(0, 2).join(", ")}.` : `${result.source} is not a direct saved target match.`,
+      ),
+      dimension("freshness", "Freshness", freshnessScore, `${result.ageLabel} against ${freshnessWindowLabels[campaign.freshnessWindow]}.`),
+      dimension("safety", "Safety", 100 - riskScore, riskLabel === "low" ? "Low rule or promotional risk found locally." : "Review due to risk or weak-fit signals."),
+    ],
+    positiveSignals: matched,
+    concerns,
+  };
+
+  const noWebsiteReason = wantsNoWebsite
+    ? localLeadHasWebsite
+      ? " Requested no-website leads, but Google Places lists a website for this business."
+      : " Google Places does not list a website for this business."
+    : "";
 
   return {
     summary: compactText(result.content || result.title, 240),
     matchReason: matched.length
-      ? `Fast local ranking matched campaign signals: ${matched.join(", ")}.`
-      : "Fast local ranking based on source result relevance and campaign context.",
+      ? `Matches this search for "${compactText(context.searchPrompt || campaign.name, 70)}" through ${matched.slice(0, 3).join(", ")}.${noWebsiteReason}`
+      : `Possible fit for "${compactText(context.searchPrompt || campaign.name, 70)}", but needs manual review against campaign requirements.${noWebsiteReason}`,
     fitScore,
     riskScore,
     riskLabel,
-    suggestedAction:
-      riskLabel === "high"
+    suggestedAction: isLocalLead
+      ? "Review the business website and contact path, then prepare a manual email, call note, or contact-form message."
+      : riskLabel === "high"
         ? "Review manually and prefer a no-link reply or skip."
         : "Review manually and draft a helpful, non-promotional reply if the thread is a good fit.",
+    relevance,
   };
 }
 
@@ -345,6 +495,7 @@ export async function runAgentPipeline({
   state,
   llm,
   search,
+  searchRunId,
   onProgress,
 }: {
   prompt: string;
@@ -352,6 +503,7 @@ export async function runAgentPipeline({
   state: AppState;
   llm: LLMProvider;
   search: SearchProvider;
+  searchRunId?: string;
   onProgress?: (event: PipelineProgressEvent) => void;
 }): Promise<PipelineResult> {
   const createdAt = nowIso();
@@ -365,21 +517,16 @@ export async function runAgentPipeline({
     freshnessWindow: campaign.freshnessWindow,
     oldThreadBehavior: campaign.oldThreadBehavior,
   });
-  const enhancedPrompt = searchBrief(effectivePrompt, campaign);
-  const allQueries = fallbackQueries(effectivePrompt, effectivePrompt, campaign);
-  const visibleQueries = allQueries.slice(0, 8);
-  const useCombinedAgentSearch = search.id === "codex-web-search" || search.id === "agent-search";
-  const searchQueries =
-    useCombinedAgentSearch
-      ? [
-          [
-            enhancedPrompt,
-            "",
-            "Query ideas:",
-            ...visibleQueries.map((query) => `- ${query}`),
-          ].join("\n"),
-        ]
-      : allQueries.slice(0, 4);
+  const enhancedPrompt = pipelineSearchBriefPrompt(effectivePrompt, campaign);
+  const sourceStrategy = searchStrategyForCampaign(campaign);
+  const searchPlan = createCampaignSearchPlan({
+    prompt: effectivePrompt,
+    campaign,
+    searchId: search.id,
+  });
+  const localBusinessOnly = sourceStrategy.kind === "local_business";
+  const visibleQueries = searchPlan.visibleQueries;
+  const searchQueries = searchPlan.searchRequests;
   const importedUrlResults = search.normalizeResults(
     extractUrls(effectivePrompt)
       .map((url) => searchResultFromUrl(url, "Imported from the user's prompt."))
@@ -404,14 +551,11 @@ export async function runAgentPipeline({
     stage: "generate_queries",
     label: "Plan search",
     status: "complete",
-    detail: useCombinedAgentSearch ? "1 campaign-aware request" : `${visibleQueries.length} local queries`,
+    detail: searchPlan.planDetail,
     traceTitle: "Final query plan",
     traceOutput: {
       visibleQueries,
-      searchRequests:
-        useCombinedAgentSearch
-          ? ["1 combined agent search request"]
-          : searchQueries,
+      searchRequests: searchQueries,
     },
   });
   debugLog("Pipeline final query list", searchQueries);
@@ -421,10 +565,7 @@ export async function runAgentPipeline({
     stage: "search_sources",
     label: "Search sources",
     status: "running",
-    detail:
-      useCombinedAgentSearch
-        ? `1 combined request with ${visibleQueries.length} query ideas`
-        : `${searchQueries.length} queries with ${search.id}`,
+    detail: searchPlan.startDetail,
     traceTitle: "Starting source search",
     traceInput: {
       searchProvider: search.id,
@@ -462,7 +603,7 @@ export async function runAgentPipeline({
       status: "running",
       detail: `${index + 1}/${searchQueries.length} searching`,
       traceTitle: `Searching request ${index + 1}`,
-      traceInput: useCombinedAgentSearch ? visibleQueries : query,
+      traceInput: query,
     });
     const results = await safeSearch(search, query, campaign);
     emitProgress(onProgress, {
@@ -498,8 +639,8 @@ export async function runAgentPipeline({
     stage: "deduplicate_results",
     label: "Deduplicate",
     status: "running",
-    detail: "Normalizing thread URLs",
-    traceTitle: "Deduplicating thread URLs",
+    detail: localBusinessOnly ? "Normalizing lead IDs" : "Normalizing thread URLs",
+    traceTitle: localBusinessOnly ? "Deduplicating local business leads" : "Deduplicating thread URLs",
     traceInput: { rawResultCount: rawResults.length },
   });
   const normalizedResults = search.normalizeResults(rawResults);
@@ -533,21 +674,33 @@ export async function runAgentPipeline({
       hiddenSamples: exclusions.hiddenSamples,
     },
   });
-  const freshness = applyCampaignFreshness(exclusions.results, campaign);
+  const freshness = localBusinessOnly
+    ? {
+        results: exclusions.results,
+        evaluations: new Map<string, FreshnessEvaluation>(),
+        staleCount: 0,
+        hiddenCount: 0,
+        maxDays: undefined,
+      }
+    : applyCampaignFreshness(exclusions.results, campaign);
   const results = freshness.results;
   emitProgress(onProgress, {
     stage: "deduplicate_results",
     label: "Freshness",
     status: freshness.hiddenCount || freshness.staleCount ? "warning" : "complete",
-    detail: freshness.maxDays
+    detail: localBusinessOnly
+      ? "Live Places results"
+      : freshness.maxDays
       ? `${freshness.hiddenCount} hidden, ${Math.max(0, freshness.staleCount - freshness.hiddenCount)} kept old`
       : "Any age allowed",
-    traceTitle: "Campaign freshness policy applied",
-    traceInput: {
-      freshnessWindow: campaign.freshnessWindow,
-      oldThreadBehavior: campaign.oldThreadBehavior,
-      uniqueResultCount: exclusions.results.length,
-    },
+    traceTitle: localBusinessOnly ? "Places freshness bypassed" : "Campaign freshness policy applied",
+    traceInput: localBusinessOnly
+      ? { resultCount: exclusions.results.length }
+      : {
+          freshnessWindow: campaign.freshnessWindow,
+          oldThreadBehavior: campaign.oldThreadBehavior,
+          uniqueResultCount: exclusions.results.length,
+        },
     traceOutput: {
       keptResultCount: results.length,
       staleCount: freshness.staleCount,
@@ -576,7 +729,7 @@ export async function runAgentPipeline({
     })),
   });
   const searchRun = {
-    id: createId("run"),
+    id: searchRunId || createId("run"),
     campaignId: campaign.id,
     originalPrompt: effectivePrompt,
     enhancedPrompt,
@@ -584,8 +737,14 @@ export async function runAgentPipeline({
     resultCount: results.length,
     createdAt,
   };
+  const scoreContext: OpportunityScoreContext = {
+    searchPrompt: effectivePrompt,
+    enhancedPrompt,
+    generatedQueries: visibleQueries,
+  };
 
   const opportunities: Opportunity[] = [];
+  const localLeadProfiles: LocalLeadProfile[] = [];
   const snapshots: ThreadSnapshot[] = [];
 
   emitProgress(onProgress, {
@@ -618,9 +777,10 @@ export async function runAgentPipeline({
         url: result.url,
       },
     });
-    const scored = state.settings.enableAiScoring
-      ? await llm.scoreOpportunity(result, campaign, state.globalRules)
-      : fastScoreOpportunity(result, campaign);
+    const baseScore = state.settings.enableAiScoring
+      ? await llm.scoreOpportunity(result, campaign, state.globalRules, scoreContext)
+      : fastScoreOpportunity(result, campaign, scoreContext);
+    const scored = baseScore;
     emitProgress(onProgress, {
       stage: "score_results",
       label: "Score results",
@@ -631,7 +791,10 @@ export async function runAgentPipeline({
         mode: state.settings.enableAiScoring ? "ai" : "fast_local",
         fitScore: scored.fitScore,
         riskLabel: scored.riskLabel,
+        summary: scored.summary,
+        summarySource: state.settings.enableAiScoring ? "scoreOpportunity" : "fastLocal",
         matchReason: scored.matchReason,
+        relevance: scored.relevance,
       },
     });
     const globalEvaluations = evaluateGlobalRules(result, state.globalRules, state.history, state.linkUsage);
@@ -663,10 +826,25 @@ export async function runAgentPipeline({
       riskScore: effects.riskScore,
       riskLabel: effects.riskLabel,
       suggestedAction: effects.suggestedAction,
+      relevance: scored.relevance,
+      analysisStatus: state.settings.enableAiScoring ? "ai_complete" : "local",
+      analysisError: undefined,
       status: effects.skip ? "skipped" : "new",
       createdAt: now,
       updatedAt: now,
     });
+
+    if (result.localLead) {
+      localLeadProfiles.push({
+        ...result.localLead,
+        id: createId("lead"),
+        campaignId: campaign.id,
+        opportunityId: id,
+        searchRunId: searchRun.id,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
 
     snapshots.push({
       id: createId("snap"),
@@ -705,6 +883,7 @@ export async function runAgentPipeline({
   return {
     searchRun,
     opportunities,
+    localLeadProfiles,
     snapshots,
     llmRuns,
   };

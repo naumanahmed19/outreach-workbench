@@ -2,11 +2,24 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { readFile, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 
+const codexDefaultTimeoutMs = 180000;
+const codexMinimumTimeoutMs = 120000;
 const opencodeDefaultTimeoutMs = 180000;
 const opencodeMinimumTimeoutMs = 120000;
+
+function codexExecutable() {
+  if (process.env.CODEX_EXECUTABLE?.trim()) return process.env.CODEX_EXECUTABLE.trim();
+  if (process.env.USERPROFILE) {
+    const candidate = join(process.env.USERPROFILE, "AppData", "Local", "OpenAI", "Codex", "bin", "codex.exe");
+    if (existsSync(candidate)) return candidate;
+  }
+  return "codex";
+}
 
 function opencodeExecutable() {
   if (process.env.OPENCODE_EXECUTABLE?.trim()) return process.env.OPENCODE_EXECUTABLE.trim();
@@ -128,6 +141,81 @@ function runOpenCodePrompt({
   });
 }
 
+function runCodexPrompt({
+  prompt,
+  model,
+  timeoutMs,
+}: {
+  prompt: string;
+  model?: string | null;
+  timeoutMs?: number;
+}) {
+  return new Promise<string>((resolve, reject) => {
+    if (!prompt.trim()) {
+      reject(new Error("Prompt is empty"));
+      return;
+    }
+
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const outputPath = join(tmpdir(), `outreach-workbench-codex-${stamp}.txt`);
+    const args = [
+      "exec",
+      "--skip-git-repo-check",
+      "--sandbox",
+      "read-only",
+      "--color",
+      "never",
+      "--output-last-message",
+      outputPath,
+    ];
+    if (model?.trim()) args.push("--model", model.trim());
+    args.push(prompt);
+
+    const child = spawn(codexExecutable(), args, {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    const effectiveTimeoutMs = Math.max(timeoutMs || codexDefaultTimeoutMs, codexMinimumTimeoutMs);
+    const timeout = setTimeout(() => {
+      child.kill();
+      void rm(outputPath, { force: true });
+      reject(new Error(`Codex CLI timed out after ${effectiveTimeoutMs} ms`));
+    }, effectiveTimeoutMs);
+
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", (error) => {
+      clearTimeout(timeout);
+      void rm(outputPath, { force: true });
+      reject(error);
+    });
+    child.on("close", async (code) => {
+      clearTimeout(timeout);
+      try {
+        if (code !== 0) {
+          reject(new Error(stripAnsi(stderr || stdout).trim() || `codex exec exited with ${code}`));
+          return;
+        }
+        const finalMessage = await readFile(outputPath, "utf8").catch(() => stdout);
+        const output = stripAnsi(finalMessage).trim();
+        if (!output) {
+          reject(new Error("Codex CLI returned an empty response."));
+          return;
+        }
+        resolve(output);
+      } finally {
+        void rm(outputPath, { force: true });
+      }
+    });
+  });
+}
+
 function readJsonBody(request: IncomingMessage) {
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     let body = "";
@@ -145,10 +233,54 @@ function readJsonBody(request: IncomingMessage) {
   });
 }
 
+function proxyRequestHeaders(target: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: "application/json,text/plain,text/html,application/xhtml+xml,image/avif,image/webp,image/png,image/*,*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "no-cache",
+    Pragma: "no-cache",
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36",
+  };
+
+  try {
+    const host = new URL(target).hostname.toLowerCase();
+    if (host === "reddit.com" || host.endsWith(".reddit.com")) {
+      headers.Referer = "https://www.reddit.com/";
+    }
+  } catch {
+    // The caller already validates the URL; keep the proxy fallback simple.
+  }
+
+  return headers;
+}
+
 function localJsonProxy() {
   return {
     name: "outreach-local-json-proxy",
     configureServer(server) {
+      server.middlewares.use("/__outreach_codex_prompt", async (request, response) => {
+        try {
+          const body = await readJsonBody(request);
+          const output = await runCodexPrompt({
+            prompt: String(body.prompt || ""),
+            model: typeof body.model === "string" ? body.model : null,
+            timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined,
+          });
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ output }));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Could not run Codex";
+          response.statusCode = /timed out/i.test(message) ? 504 : 500;
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              error: message,
+            }),
+          );
+        }
+      });
+
       server.middlewares.use("/__outreach_opencode_prompt", async (request, response) => {
         try {
           const body = await readJsonBody(request);
@@ -199,10 +331,7 @@ function localJsonProxy() {
 
         try {
           const upstream = await fetch(target, {
-            headers: {
-              Accept: "text/html,application/xhtml+xml,image/png,image/*,application/json,text/plain,*/*",
-              "User-Agent": "OutreachWorkbench/0.1 local-first desktop search assistant",
-            },
+            headers: proxyRequestHeaders(target),
           });
           const body = Buffer.from(await upstream.arrayBuffer());
           response.statusCode = upstream.status;

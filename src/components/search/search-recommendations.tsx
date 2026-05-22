@@ -5,7 +5,7 @@ import { SourceIcon } from "../opportunities/source-icon";
 import { Button } from "../ui/button";
 
 const sectionLabels: Record<SearchSuggestionKind, string> = {
-  core: "Core searches",
+  core: "Core angles",
   fresh: "Fresh angles",
   source: "Source-specific",
 };
@@ -16,8 +16,10 @@ function normalizePrompt(value: string) {
 
 function visibleSuggestions(campaign: Campaign, existingPrompts: string[]) {
   const existing = new Set(existingPrompts.map(normalizePrompt));
+  const enabledSources = new Set(campaign.enabledSearchSources || []);
   const seen = new Set<string>();
   return (campaign.searchSuggestions || []).filter((suggestion) => {
+    if (suggestion.source && !enabledSources.has(suggestion.source)) return false;
     const normalized = normalizePrompt(suggestion.query);
     if (!normalized || seen.has(normalized) || existing.has(normalized)) return false;
     seen.add(normalized);
@@ -65,7 +67,7 @@ export function SearchRecommendations({
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <Lightbulb className="h-4 w-4 shrink-0 text-amber-500" />
-          <h2 className="truncate text-sm font-semibold">Suggested searches</h2>
+          <h2 className="truncate text-sm font-semibold">Suggested angles</h2>
         </div>
         <Button
           type="button"
@@ -87,9 +89,9 @@ export function SearchRecommendations({
 
       {!hasSuggestions ? (
         <div className="rounded-md border bg-muted/25 px-4 py-5 text-sm">
-          <div className="font-medium">No AI suggestions yet</div>
+          <div className="font-medium">No AI angles yet</div>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Generate campaign-specific saved searches, then choose one to fill the composer.
+            Generate campaign-specific angles, then choose one to fill the composer.
           </p>
         </div>
       ) : (

@@ -23,12 +23,17 @@ Rust is required for Tauri commands and native SQLite persistence. The web UI fa
 
 - React + TypeScript + Vite frontend
 - Tailwind CSS with shadcn-style local UI components
+- Base UI primitives wrapped through `src/components/ui`
+- Local Zustand-style store in `src/store/workbenchStore.ts`
+- Workflow actions split into focused hooks in `src/hooks`
 - Tauri v2 native shell
 - SQLite schema in `src-tauri/src/main.rs`
 - Local provider interfaces for LLM, search, browser, and storage
 - Real OpenAI-compatible LLM adapter for Ollama, LM Studio, and compatible APIs
 - Real discussion search adapter for Hacker News, Stack Overflow, and Reddit JSON search where reachable
 - Mock providers are still available explicitly for demos or offline fallback
+
+AI/code agents must follow `AGENTS.md`: do not add feature code to `src/App.tsx`; use the store, hooks, screens, and local shadcn/Base UI component layer.
 
 ## Real Providers
 

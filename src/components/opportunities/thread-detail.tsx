@@ -13,16 +13,19 @@ import {
   X,
 } from "lucide-react";
 import { draftModeLabel, draftModeOptions } from "../../data/draftModes";
-import type { Draft, DraftMode, Opportunity } from "../../types";
+import type { Draft, DraftMode, LocalLeadProfile, Opportunity } from "../../types";
 import { WorkbenchComposer } from "../composer/workbench-composer";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select } from "../ui/select";
-import { RiskBadge } from "./opportunity-badges";
+import { analysisStatusDescription, OpportunityAnalysisBadge, RiskBadge } from "./opportunity-badges";
+import { LocalLeadDetailPanel } from "./local-lead-detail-panel";
+import { OpportunityRelevanceMatrix } from "./opportunity-relevance-matrix";
 import { SourceIcon } from "./source-icon";
 
 type ThreadDetailProps = {
   opportunity: Opportunity;
+  localLeadProfile?: LocalLeadProfile;
   content?: string;
   draft?: Draft;
   isDrafting: boolean;
@@ -151,13 +154,26 @@ function OpportunityContext({ opportunity, content }: { opportunity: Opportunity
   return (
     <div className="grid gap-3 text-sm">
       <section className="rounded-md border bg-card p-3">
-        <div className="text-sm font-medium">Summary</div>
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-sm font-medium">Summary</div>
+          <OpportunityAnalysisBadge opportunity={opportunity} />
+        </div>
+        {opportunity.analysisStatus === "pending_ai" || opportunity.analysisStatus === "analyzing_ai" ? (
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {analysisStatusDescription(opportunity.analysisStatus, opportunity.analysisError)}
+          </p>
+        ) : null}
         <p className="mt-1 leading-6 text-muted-foreground">{opportunity.summary}</p>
         <div className="mt-3 grid gap-3 border-t pt-3">
           <div>
             <div className="text-xs font-medium uppercase tracking-normal text-muted-foreground">Match reason</div>
             <p className="mt-1 leading-6 text-muted-foreground">{opportunity.matchReason}</p>
           </div>
+          <OpportunityRelevanceMatrix
+            relevance={opportunity.relevance}
+            fitScore={opportunity.fitScore}
+            riskScore={opportunity.riskScore}
+          />
           <div>
             <div className="text-xs font-medium uppercase tracking-normal text-muted-foreground">Suggested action</div>
             <p className="mt-1 leading-6 text-muted-foreground">{opportunity.suggestedAction}</p>
@@ -371,6 +387,7 @@ function DraftReplyPanel({
 
 export function ThreadDetail({
   opportunity,
+  localLeadProfile,
   content,
   draft,
   isDrafting,
@@ -404,6 +421,7 @@ export function ThreadDetail({
             <CopyableThreadUrl url={opportunity.url} onCopyUrl={onCopyUrl} />
           </div>
           <div className="flex items-center gap-2">
+            <OpportunityAnalysisBadge opportunity={opportunity} />
             <RiskBadge label={opportunity.riskLabel} />
             <Button variant="ghost" size="icon" title="Hide thread detail" onClick={onClose}>
               <X className="h-4 w-4" />
@@ -424,6 +442,8 @@ export function ThreadDetail({
           duplicateWording={duplicateWording}
           linkUsedToday={linkUsedToday}
         />
+
+        <LocalLeadDetailPanel profile={localLeadProfile} />
 
         <OpportunityContext opportunity={opportunity} content={content} />
       </div>

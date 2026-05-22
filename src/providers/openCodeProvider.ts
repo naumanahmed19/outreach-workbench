@@ -1,12 +1,20 @@
 import type { LLMProvider } from "./interfaces";
-import type { AppSettings, Campaign, GlobalRule, Opportunity, SearchResult, ThreadSnapshot } from "../types";
-import { campaignSuggestionPrompt, sanitizeCampaignSuggestion } from "../lib/campaignSuggestions";
+import type { AppSettings, Campaign, GlobalRule, OpportunityScore, OpportunityScoreContext, SearchResult, ThreadSnapshot } from "../types";
+import { sanitizeCampaignSuggestion } from "../lib/campaignSuggestions";
 import { debugLog, debugWarn } from "../lib/debug";
-import { draftReplyPrompt, rewriteDraftPrompt, type RewriteDraftContext } from "../lib/replyPrompt";
-import { sanitizeSearchSuggestions, searchSuggestionPrompt } from "../lib/searchSuggestions";
-import { searchSourceContext } from "../lib/searchSourceContext";
-import { sourceTargetContext } from "../lib/sourceTargets";
-import { compactText } from "../lib/utils";
+import { normalizeOpportunityScore } from "../lib/opportunityScoring";
+import { sanitizeSearchSuggestions } from "../lib/searchSuggestions";
+import {
+  campaignSuggestionPrompt,
+  draftReplyPrompt,
+  enhancePromptPrompt,
+  generateSearchQueriesPrompt,
+  rewriteDraftPrompt,
+  scoreOpportunityPrompt,
+  searchSuggestionPrompt,
+  summarizeOpportunityPrompt,
+  type RewriteDraftContext,
+} from "../prompts";
 
 const openCodeDefaultTimeoutMs = 180000;
 const openCodeMinimumTimeoutMs = 120000;
@@ -88,9 +96,7 @@ export class OpenCodeProvider implements LLMProvider {
 
   async suggestCampaign(input: string, campaign?: Campaign) {
     const output = await this.run(
-      `${campaignSuggestionPrompt(input, campaign)}
-
-Do not call tools, edit files, or browse. Return JSON only.`,
+      campaignSuggestionPrompt(input, campaign, { includeToolGuard: true, includeJsonReminder: true }),
       "suggestCampaign",
     );
     const parsed = sanitizeCampaignSuggestion(parseObject(output));
@@ -100,9 +106,7 @@ Do not call tools, edit files, or browse. Return JSON only.`,
 
   async suggestSearches(campaign: Campaign, existingPrompts: string[] = [], count = 8) {
     const output = await this.run(
-      `${searchSuggestionPrompt(campaign, existingPrompts, count)}
-
-Do not call tools, edit files, or browse. Return JSON only.`,
+      searchSuggestionPrompt(campaign, existingPrompts, count, { includeToolGuard: true, includeJsonReminder: true }),
       "suggestSearches",
     );
     const parsed = sanitizeSearchSuggestions(parseArray(output), existingPrompts);
@@ -112,39 +116,14 @@ Do not call tools, edit files, or browse. Return JSON only.`,
 
   async enhancePrompt(input: string, campaign: Campaign): Promise<string> {
     return this.run(
-      `You improve outreach research prompts.
-
-Return one concise enhanced discussion-search intent only. No markdown.
-Do not call tools, edit files, or browse. Just answer from the provided context.
-
-User prompt: ${input}
-
-Search source context:
-${searchSourceContext(campaign)}
-
-Campaign:
-${JSON.stringify(campaign, null, 2)}`,
+      enhancePromptPrompt(input, campaign, { includeToolGuard: true }),
       "enhancePrompt",
     );
   }
 
   async generateSearchQueries(input: string, campaign: Campaign): Promise<string[]> {
     const output = await this.run(
-      `Generate 4 to 6 plain search phrases for finding useful online discussion threads.
-
-Return only a JSON array of strings.
-Do not call tools, edit files, or browse.
-Do not use Google-only operators such as site:, inurl:, intitle:, OR, or quoted exact-match syntax.
-Do not include full URLs.
-Use natural discussion-search phrases that can be sent directly to Reddit, Hacker News, or Stack Overflow search APIs.
-Include location, audience, and problem words when useful.
-
-Prompt: ${input}
-Search source context:
-${searchSourceContext(campaign)}
-Campaign topics: ${campaign.targetTopics.join(", ")}
-Source targets:
-${sourceTargetContext(campaign) || campaign.targetCommunities.join(", ")}`,
+      generateSearchQueriesPrompt(input, campaign, { includeToolGuard: true }),
       "generateSearchQueries",
     );
     const parsed = parseArray(output).slice(0, 6);
@@ -156,46 +135,26 @@ ${sourceTargetContext(campaign) || campaign.targetCommunities.join(", ")}`,
     opportunity: SearchResult,
     campaign: Campaign,
     globalRules: GlobalRule[],
-  ): Promise<Pick<Opportunity, "summary" | "matchReason" | "fitScore" | "riskScore" | "riskLabel" | "suggestedAction">> {
+    context?: OpportunityScoreContext,
+  ): Promise<OpportunityScore> {
     const output = await this.run(
-      `Score this outreach opportunity for one human user's manual workflow.
-
-Return strict JSON only with:
-summary string, matchReason string, fitScore number 0-100, riskScore number 0-100, riskLabel low|medium|high, suggestedAction string.
-
-Never suggest auto-posting or mass commenting.
-Do not call tools, edit files, or browse.
-
-Campaign:
-${JSON.stringify(campaign, null, 2)}
-
-Enabled global rules:
-${JSON.stringify(globalRules.filter((rule) => rule.enabled), null, 2)}
-
-Thread:
-${JSON.stringify(opportunity, null, 2)}`,
+      scoreOpportunityPrompt(opportunity, campaign, globalRules, context, { includeToolGuard: true }),
       "scoreOpportunity",
     );
-    const parsed = parseObject<Partial<Opportunity>>(output);
+    const parsed = parseObject<Partial<OpportunityScore>>(output);
     debugLog("OpenCode scoreOpportunity parsed", parsed);
-    const riskScore = Number(parsed.riskScore ?? 50);
-    const riskLabel =
-      parsed.riskLabel === "low" || parsed.riskLabel === "medium" || parsed.riskLabel === "high"
-        ? parsed.riskLabel
-        : riskScore >= 55
-          ? "high"
-          : riskScore >= 28
-            ? "medium"
-            : "low";
+    return normalizeOpportunityScore(parsed, opportunity);
+  }
 
-    return {
-      summary: compactText(String(parsed.summary || opportunity.content), 240),
-      matchReason: String(parsed.matchReason || "Relevant discussion that needs manual review."),
-      fitScore: Math.max(0, Math.min(100, Number(parsed.fitScore ?? 50))),
-      riskScore: Math.max(0, Math.min(100, riskScore)),
-      riskLabel,
-      suggestedAction: String(parsed.suggestedAction || "Review manually and reply only if useful."),
-    };
+  async summarizeOpportunity(
+    opportunity: SearchResult,
+    campaign: Campaign,
+    context?: OpportunityScoreContext,
+  ): Promise<string> {
+    return this.run(
+      summarizeOpportunityPrompt(opportunity, campaign, context, { includeToolGuard: true }),
+      "summarizeOpportunity",
+    );
   }
 
   async draftReply(thread: ThreadSnapshot, campaign: Campaign, rules: GlobalRule[]): Promise<string> {

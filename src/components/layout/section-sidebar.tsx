@@ -1,5 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { ArrowLeft } from "lucide-react";
+import type { CampaignAssistantTaskStatus } from "../../types";
+import { cn } from "../../lib/utils";
 import {
   Sidebar,
   SidebarContent,
@@ -9,6 +11,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "../ui/sidebar";
+import { AssistantTaskIndicator } from "./assistant-task-indicator";
 
 export interface SectionSidebarItem<Key extends string> {
   key: Key;
@@ -24,6 +27,7 @@ export function SectionSidebar<Key extends string>({
   activeKey,
   onKeyChange,
   onBack,
+  assistantTask,
   variant,
 }: {
   title: string;
@@ -33,6 +37,12 @@ export function SectionSidebar<Key extends string>({
   activeKey: Key;
   onKeyChange: (key: Key) => void;
   onBack: () => void;
+  assistantTask?: {
+    title: string;
+    detail: string;
+    status: CampaignAssistantTaskStatus;
+    onClick: () => void;
+  };
   variant?: "inset";
 }) {
   return (
@@ -55,6 +65,24 @@ export function SectionSidebar<Key extends string>({
           <div className="text-sm font-semibold">{title}</div>
           <div className="mt-0.5 truncate text-xs text-muted-foreground">{description}</div>
         </div>
+        {assistantTask ? (
+          <button
+            type="button"
+            className={cn(
+              "mx-2 flex min-w-0 items-start gap-2 rounded-md border border-border/70 bg-white px-2 py-2 text-left text-xs shadow-sm transition hover:border-border hover:bg-white",
+              assistantTask.status === "running" &&
+                "border-blue-200 bg-blue-50/80 shadow-[0_0_0_1px_rgba(37,99,235,0.08)]",
+            )}
+            title={assistantTask.detail}
+            onClick={assistantTask.onClick}
+          >
+            <AssistantTaskIndicator status={assistantTask.status} className="mt-0.5" />
+            <span className="grid min-w-0 gap-0.5">
+              <span className="truncate font-medium">{assistantTask.title}</span>
+              <span className="truncate text-muted-foreground">{assistantTask.detail}</span>
+            </span>
+          </button>
+        ) : null}
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>

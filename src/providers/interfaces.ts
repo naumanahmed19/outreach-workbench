@@ -3,12 +3,13 @@ import type {
   Campaign,
   CampaignSuggestion,
   GlobalRule,
-  Opportunity,
+  OpportunityScore,
+  OpportunityScoreContext,
   SearchResult,
   SearchSuggestion,
   ThreadSnapshot,
 } from "../types";
-import type { RewriteDraftContext } from "../lib/replyPrompt";
+import type { RewriteDraftContext } from "../prompts";
 
 export interface LLMProvider {
   id: string;
@@ -20,7 +21,9 @@ export interface LLMProvider {
     opportunity: SearchResult,
     campaign: Campaign,
     globalRules: GlobalRule[],
-  ): Promise<Pick<Opportunity, "summary" | "matchReason" | "fitScore" | "riskScore" | "riskLabel" | "suggestedAction">>;
+    context?: OpportunityScoreContext,
+  ): Promise<OpportunityScore>;
+  summarizeOpportunity(opportunity: SearchResult, campaign: Campaign, context?: OpportunityScoreContext): Promise<string>;
   draftReply(thread: ThreadSnapshot, campaign: Campaign, rules: GlobalRule[]): Promise<string>;
   rewriteDraft(draft: string, instruction: string, context?: RewriteDraftContext): Promise<string>;
 }

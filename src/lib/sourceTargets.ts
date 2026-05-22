@@ -7,6 +7,7 @@ export const allSearchSources: SearchSource[] = [
   "stackoverflow",
   "facebook_groups",
   "custom_web",
+  "google_places",
 ];
 
 export const sourceLabels: Record<SearchSource, string> = {
@@ -15,6 +16,7 @@ export const sourceLabels: Record<SearchSource, string> = {
   stackoverflow: "Stack Overflow",
   facebook_groups: "Facebook Groups",
   custom_web: "Custom Web",
+  google_places: "Local Businesses",
 };
 
 function slug(value: string) {
@@ -70,6 +72,9 @@ export function inferSourceFromTarget(value: string, fallback: SearchSource = "c
   if (/stackoverflow\.com|^tag:|^\[[^\]]+\]$/.test(lower)) return "stackoverflow";
   if (/facebook\.com\/groups|^fb:|facebook group/.test(lower)) return "facebook_groups";
   if (/news\.ycombinator\.com|hacker news|^hn:|ask hn|show hn/.test(lower)) return "hacker_news";
+  if (/\b(near|in)\s+[a-z]/i.test(trimmed) && /\b(clinic|dentist|gym|restaurant|salon|law|lawyer|plumber|agency|shop|store|contractor|accountant)s?\b/i.test(trimmed)) {
+    return "google_places";
+  }
   return fallback;
 }
 

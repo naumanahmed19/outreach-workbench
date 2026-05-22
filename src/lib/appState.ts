@@ -1,0 +1,133 @@
+import {
+  fallbackCodexModelOptions,
+  providerOptions,
+  searchDateRangeOptions,
+  searchProviderOptions,
+  searchResultLimitOptions,
+  searchSortOptions,
+} from "../data/appOptions";
+import { defaultCampaignType, isCampaignType } from "../data/campaignTypes";
+import { normalizeLocalLeadFilters } from "./localLeadFilters";
+import { sanitizeSearchSuggestions } from "./searchSuggestions";
+import type { AppSettings, AppState, ProviderKind, SearchDateRange, SearchProviderKind, SearchSort } from "../types";
+
+export function defaultModelForProvider(provider: ProviderKind) {
+  if (provider === "codex") return fallbackCodexModelOptions[0];
+  if (provider === "ollama") return "llama3.1";
+  if (provider === "opencode") return "opencode/big-pickle";
+  return "local-model";
+}
+
+function isProviderKind(value: unknown): value is ProviderKind {
+  return typeof value === "string" && providerOptions.includes(value as ProviderKind);
+}
+
+function isSearchProviderKind(value: unknown): value is SearchProviderKind {
+  return typeof value === "string" && searchProviderOptions.includes(value as SearchProviderKind);
+}
+
+function isSearchDateRange(value: unknown): value is SearchDateRange {
+  return typeof value === "string" && searchDateRangeOptions.some((option) => option.id === value);
+}
+
+function isSearchSort(value: unknown): value is SearchSort {
+  return typeof value === "string" && searchSortOptions.some((option) => option.id === value);
+}
+
+export function sanitizeSettings(settings: AppSettings, codexModels = fallbackCodexModelOptions): AppSettings {
+  const provider = isProviderKind(settings.provider) ? settings.provider : "codex";
+  const visibleCodexModels = codexModels.length ? codexModels : fallbackCodexModelOptions;
+  const searchProvider =
+    provider === "codex"
+      ? "codex_web_search"
+      : isSearchProviderKind(settings.searchProvider)
+        ? settings.searchProvider
+        : "agent_search";
+  const llmModel =
+    provider === "codex"
+      ? visibleCodexModels.includes(settings.llmModel)
+        ? settings.llmModel
+        : visibleCodexModels[0]
+      : settings.llmModel
+        ? settings.llmModel
+        : defaultModelForProvider(provider);
+  const maxSearchResults = searchResultLimitOptions.includes(settings.maxSearchResults)
+    ? settings.maxSearchResults
+    : 18;
+  const searchDateRange = isSearchDateRange(settings.searchDateRange) ? settings.searchDateRange : "year";
+  const searchSort = isSearchSort(settings.searchSort) ? settings.searchSort : "relevance";
+
+  return {
+    ...settings,
+    provider,
+    searchProvider,
+    llmModel,
+    localBusinessDefaultLocation: typeof settings.localBusinessDefaultLocation === "string" ? settings.localBusinessDefaultLocation : "",
+    maxSearchResults,
+    searchDateRange,
+    searchSort,
+  };
+}
+
+export function sanitizeAppState(state: AppState, codexModels = fallbackCodexModelOptions): AppState {
+  const savedSearchIdsByLegacyKey = new Map<string, string>();
+  const sortedSearchRuns = [...state.searchRuns].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const run of sortedSearchRuns) {
+    if (run.savedSearchId) continue;
+    const legacyKey = `${run.campaignId}:${run.originalPrompt.trim().toLowerCase()}`;
+    if (!savedSearchIdsByLegacyKey.has(legacyKey)) savedSearchIdsByLegacyKey.set(legacyKey, run.id);
+  }
+
+  return {
+    ...state,
+    campaigns: state.campaigns.map((campaign) => ({
+      ...campaign,
+      type: isCampaignType(campaign.type) ? campaign.type : defaultCampaignType,
+      localLeadFilters: normalizeLocalLeadFilters(campaign.localLeadFilters),
+      searchSuggestions: sanitizeSearchSuggestions(campaign.searchSuggestions || []),
+    })),
+    localLeadProfiles: (state.localLeadProfiles || []).filter((profile) =>
+      state.opportunities.some((opportunity) => opportunity.id === profile.opportunityId),
+    ),
+    settings: sanitizeSettings(state.settings, codexModels),
+    searchRuns: state.searchRuns.map((run) => {
+      const legacyKey = `${run.campaignId}:${run.originalPrompt.trim().toLowerCase()}`;
+      return {
+        ...run,
+        savedSearchId: run.savedSearchId || savedSearchIdsByLegacyKey.get(legacyKey) || run.id,
+      };
+    }),
+    llmRuns: state.llmRuns.filter(
+      (run) => isProviderKind(run.provider) && run.operation !== "scoreOpportunityFallback",
+    ),
+  };
+}
+
+export function normalizeSettingsUpdate(
+  current: AppSettings,
+  next: Partial<AppSettings>,
+  codexModels = fallbackCodexModelOptions,
+): Partial<AppSettings> {
+  const provider = next.provider || current.provider;
+  const previousProvider = current.provider;
+  const model = next.llmModel ?? current.llmModel;
+  const visibleCodexModels = codexModels.length ? codexModels : fallbackCodexModelOptions;
+  const normalized: Partial<AppSettings> = { ...next };
+
+  if (next.provider) {
+    if (provider === "codex" && !visibleCodexModels.includes(model)) {
+      normalized.llmModel = visibleCodexModels[0];
+    }
+    if (provider === "codex") {
+      normalized.searchProvider = "codex_web_search";
+    }
+    if (previousProvider === "codex" && provider !== "codex" && visibleCodexModels.includes(model)) {
+      normalized.llmModel = defaultModelForProvider(provider);
+    }
+    if (previousProvider === "codex" && provider !== "codex" && current.searchProvider === "codex_web_search") {
+      normalized.searchProvider = "agent_search";
+    }
+  }
+
+  return normalized;
+}

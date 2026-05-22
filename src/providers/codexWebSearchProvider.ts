@@ -1,8 +1,7 @@
 import type { AppSettings, Campaign, SearchResult } from "../types";
 import { debugLog, debugWarn } from "../lib/debug";
 import { canonicalizeDiscussionUrl, normalizeDiscussionUrl } from "../lib/discussionUrls";
-import { enabledSources, enabledSourceLabels } from "../lib/searchSourceContext";
-import { sourceTargetContext, sourceTargetsForSource } from "../lib/sourceTargets";
+import { codexWebSearchPrompt } from "../prompts";
 import type { SearchProvider } from "./interfaces";
 
 interface CodexSearchResponse {
@@ -181,116 +180,11 @@ function parseCodexResults(text: string): SearchResult[] {
   return parseLinkedResults(cleaned);
 }
 
-function sourceInstructions(campaign?: Campaign) {
-  const sources = enabledSources(campaign);
-  const customDomains = sourceTargetsForSource(campaign, "custom_web")
-    .flatMap((target) => [target.url || target.label])
-    .filter(Boolean);
-  const facebookTargets = sourceTargetsForSource(campaign, "facebook_groups")
-    .flatMap((target) => [target.url || target.label])
-    .filter(Boolean);
-  const domains = [
-    sources.includes("reddit") ? "reddit.com" : "",
-    sources.includes("hacker_news") ? "news.ycombinator.com" : "",
-    sources.includes("stackoverflow") ? "stackoverflow.com" : "",
-    sources.includes("facebook_groups") ? "facebook.com/groups" : "",
-    sources.includes("custom_web") ? customDomains.join(", ") : "",
-  ].filter(Boolean);
-
-  const manualNotes = [
-    sources.includes("facebook_groups")
-      ? `Facebook Groups are manual/public targets. Use only public or web-search-visible group posts from these targets: ${facebookTargets.join(", ") || "saved Facebook group targets"}.`
-      : "",
-    sources.includes("custom_web")
-      ? `Custom Web targets must be actual public forum/community thread URLs from these targets: ${customDomains.join(", ") || "saved custom targets"}.`
-      : "",
-  ].filter(Boolean);
-
-  return [
-    domains.length
-      ? `Enabled sources: ${enabledSourceLabels(campaign)}. Search these discussion domains/targets only: ${domains.join(", ")}.`
-      : "Prioritize public online discussion threads.",
-    ...manualNotes,
-  ].join("\n");
-}
-
 function codexModel(settings: AppSettings) {
   if (settings.provider !== "codex") return undefined;
   const model = settings.llmModel.trim();
   if (!model || model.includes(":") || model === "local-model") return undefined;
   return model;
-}
-
-const dateRangeLabels: Record<AppSettings["searchDateRange"] | Campaign["freshnessWindow"], string> = {
-  day: "last 24 hours",
-  week: "last 7 days",
-  month: "last 30 days",
-  quarter: "last 90 days",
-  year: "last year",
-  all: "all time",
-};
-
-function dateRangeInstruction(settings: AppSettings, campaign?: Campaign) {
-  return dateRangeLabels[campaign?.freshnessWindow || settings.searchDateRange] || dateRangeLabels.year;
-}
-
-function campaignFreshnessInstruction(campaign?: Campaign) {
-  return campaign ? dateRangeLabels[campaign.freshnessWindow] : "prefer recent threads";
-}
-
-function oldThreadBehaviorInstruction(campaign?: Campaign) {
-  const labels: Record<Campaign["oldThreadBehavior"], string> = {
-    hide: "do not return threads older than the campaign freshness window",
-    lower_fit_score: "prefer fresh threads; older evergreen threads are acceptable only if clearly useful",
-    mark_risk_high: "return older threads only when important, and flag them as risky in the content",
-    allow_warn: "older evergreen threads are acceptable, but include their visible age",
-  };
-  return campaign ? labels[campaign.oldThreadBehavior] : "prefer recent threads";
-}
-
-function sortInstruction(settings: AppSettings) {
-  const labels: Record<AppSettings["searchSort"], string> = {
-    relevance: "best match to the outreach intent",
-    latest: "newest threads first",
-    activity: "threads with stronger recent activity first",
-  };
-  return labels[settings.searchSort] || labels.relevance;
-}
-
-function compactCampaignContext(campaign?: Campaign) {
-  if (!campaign) return "No campaign selected.";
-  return [
-    `Campaign: ${campaign.name}`,
-    campaign.targetAudience ? `Audience: ${campaign.targetAudience}` : "",
-    campaign.targetTopics.length ? `Topics: ${campaign.targetTopics.join(", ")}` : "",
-    campaign.positiveSignals.length ? `Good signals: ${campaign.positiveSignals.join(", ")}` : "",
-    campaign.negativeSignals.length ? `Avoid: ${campaign.negativeSignals.join(", ")}` : "",
-    campaign.excludedThreadPatterns.length ? `Exclude thread patterns: ${campaign.excludedThreadPatterns.join(", ")}` : "",
-    sourceTargetContext(campaign) || (campaign.targetCommunities.length ? `Communities: ${campaign.targetCommunities.join(", ")}` : ""),
-    `Freshness: ${campaignFreshnessInstruction(campaign)}`,
-    `Old thread handling: ${oldThreadBehaviorInstruction(campaign)}`,
-  ].filter(Boolean).join("\n");
-}
-
-function compactSearchIntent(query: string) {
-  const lines = query
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const userPrompt = lines
-    .find((line) => line.toLowerCase().startsWith("user prompt:"))
-    ?.replace(/^user prompt:\s*/i, "")
-    .trim();
-  const queryIdeas = lines
-    .filter((line) => line.startsWith("- "))
-    .map((line) => line.replace(/^-\s+/, "").trim())
-    .filter(Boolean)
-    .slice(0, 8);
-
-  return {
-    intent: userPrompt || query,
-    queryIdeas: queryIdeas.length ? queryIdeas : [userPrompt || query],
-  };
 }
 
 export class CodexWebSearchProvider implements SearchProvider {
@@ -309,38 +203,7 @@ export class CodexWebSearchProvider implements SearchProvider {
     }
 
     const { invoke } = await import("@tauri-apps/api/core");
-    const searchIntent = compactSearchIntent(query);
-    const prompt = `Use Codex web search to find real online discussion thread opportunities for a manual outreach assistant.
-
-Search intent:
-${searchIntent.intent}
-
-Query ideas:
-${searchIntent.queryIdeas.map((item) => `- ${item}`).join("\n")}
-
-Campaign:
-${compactCampaignContext(campaign)}
-
-${sourceInstructions(campaign)}
-
-Search options:
-- Return up to ${this.settings.maxSearchResults || 12} results.
-- Campaign freshness window: ${dateRangeInstruction(this.settings, campaign)}.
-- Old thread handling: ${oldThreadBehaviorInstruction(campaign)}.
-- Sort preference: ${sortInstruction(this.settings)}.
-
-Rules:
-- Return only actual discussion thread URLs, not a domain home page, search page, profile, or submitted external article.
-- Every result must include a verified canonical thread URL. For Reddit, use post permalinks like https://www.reddit.com/r/{community}/comments/{id}/{slug}/.
-- Do not return title-only results. If a promising title has no URL, search that exact title plus the source name and only include it when you find the actual thread URL.
-- Use only the enabled source domains named above.
-- Do not invent URLs or metadata. If activity or age is not visible, use "unknown".
-- Keep results relevant to people asking for help, recommendations, templates, pay/salary comparisons, calculations, or practical advice.
-- Avoid job ads, recruiter posts, explicit no-promotion contexts, and unrelated articles.
-- Do not return threads matching the campaign's excluded thread patterns.
-- Final posting is always manual; do not suggest auto-posting.
-
-Return JSON that matches the requested schema. Include at most ${this.settings.maxSearchResults || 12} results. If no URL can be verified, return {"results":[]}.`;
+    const { prompt, searchIntent } = codexWebSearchPrompt({ query, settings: this.settings, campaign });
 
     debugLog("Codex web search request", {
       query,

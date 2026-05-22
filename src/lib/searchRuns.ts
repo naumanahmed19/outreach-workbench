@@ -16,10 +16,16 @@ export interface SavedSearchGroup {
   id: string;
   campaignId: string;
   originalPrompt: string;
+  searchSources?: SearchRun["searchSources"];
   latestRun: SearchRun;
   runs: SearchRun[];
   resultCount: number;
   lastCheckedAt: string;
+}
+
+function searchRunResultCount(runs: SearchRun[]) {
+  const matchedKeys = new Set(runs.flatMap((run) => run.matchedOpportunityKeys || []));
+  return matchedKeys.size || runs.reduce((total, run) => total + run.resultCount, 0);
 }
 
 export function groupSearchRunsBySavedSearch(searchRuns: SearchRun[]) {
@@ -39,9 +45,10 @@ export function groupSearchRunsBySavedSearch(searchRuns: SearchRun[]) {
         id,
         campaignId: latestRun.campaignId,
         originalPrompt: latestRun.originalPrompt,
+        searchSources: latestRun.searchSources,
         latestRun,
         runs: sortedRuns,
-        resultCount: sortedRuns.reduce((total, run) => total + run.resultCount, 0),
+        resultCount: searchRunResultCount(sortedRuns),
         lastCheckedAt: latestRun.createdAt,
       };
     })
