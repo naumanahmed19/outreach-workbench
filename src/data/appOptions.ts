@@ -141,7 +141,7 @@ export const sourceTargetFieldMeta: Record<SearchSource, { label: string; hint: 
   },
   facebook_groups: {
     label: "Facebook Group targets",
-    hint: "Group names or URLs. These are manual/public-search targets only.",
+    hint: "Group URLs captured with the local Playwright browser.",
     placeholder: "UK Nurses Jobs and Pay | https://www.facebook.com/groups/example\nNHS Nurses UK",
   },
   custom_web: {

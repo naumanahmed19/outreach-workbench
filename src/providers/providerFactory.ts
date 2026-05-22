@@ -5,6 +5,7 @@ import { shouldUseGooglePlacesDirectApi } from "../searchSources";
 import type { LLMProvider, SearchProvider } from "./interfaces";
 import { CodexProvider } from "./codexProvider";
 import { CodexWebSearchProvider } from "./codexWebSearchProvider";
+import { FacebookAwareSearchProvider } from "./facebookAwareSearchProvider";
 import { HybridSearchProvider } from "./hybridSearchProvider";
 import { OpenCodeProvider } from "./openCodeProvider";
 import { OpenAICompatibleProvider } from "./openAICompatibleProvider";
@@ -17,11 +18,17 @@ export function createLLMProvider(settings: AppSettings): LLMProvider {
 }
 
 export function createSearchProvider(settings: AppSettings, campaign?: Campaign): SearchProvider {
-  if (shouldUseGooglePlacesDirectApi(campaign)) return new ApiSearchProvider(settings);
-  if (settings.provider === "codex") return new HybridSearchProvider(settings);
-  if (settings.searchProvider === "agent_search") return new HybridSearchProvider(settings);
-  if (settings.searchProvider === "codex_web_search") return new CodexWebSearchProvider(settings);
-  return new ApiSearchProvider(settings);
+  const baseProvider =
+    shouldUseGooglePlacesDirectApi(campaign)
+      ? new ApiSearchProvider(settings)
+      : settings.provider === "codex"
+      ? new HybridSearchProvider(settings)
+      : settings.searchProvider === "agent_search"
+        ? new HybridSearchProvider(settings)
+        : settings.searchProvider === "codex_web_search"
+          ? new CodexWebSearchProvider(settings)
+          : new ApiSearchProvider(settings);
+  return new FacebookAwareSearchProvider(settings, baseProvider);
 }
 
 export function providerSummary(settings: AppSettings, campaign?: Campaign) {

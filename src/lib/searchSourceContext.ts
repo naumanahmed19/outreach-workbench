@@ -7,7 +7,7 @@ const sourceGuidance: Record<SearchSource, string> = {
   hacker_news: "Hacker News: use founder, developer, technical, startup, and tool-evaluation wording.",
   stackoverflow: "Stack Overflow: use precise programming/problem terms and avoid broad lifestyle or consumer queries.",
   facebook_groups:
-    "Facebook Groups: use the saved group names/URLs as manual or public-search targets only. Do not assume API access, login scraping, or posting.",
+    "Facebook Groups: use saved group URLs for the Playwright capture provider and group/problem wording for ranking.",
   custom_web: "Custom Web: use saved public forum domains, community URLs, or search URL patterns; return only real thread URLs.",
   google_places:
     "Local Businesses: use Google Places-style category plus explicit location searches such as \"dentists in Amsterdam\"; avoid ambiguous \"near me\" unless a default local search location is configured. Results are business leads for manual outreach, not discussion threads.",

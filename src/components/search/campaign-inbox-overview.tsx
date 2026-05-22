@@ -149,12 +149,15 @@ export function CampaignInboxOverview({
           </div>
           {enabledSources.length ? (
             <div className="flex flex-wrap gap-2">
-              {enabledSources.map((source) => (
-                <span key={source} className="inline-flex max-w-full items-center gap-2 rounded-md border bg-muted/20 px-2 py-1 text-xs">
-                  <SourceIcon source={sourceLabels[source]} compact />
-                  <span className="truncate">{sourceLabels[source]}</span>
-                </span>
-              ))}
+              {enabledSources.map((source) => {
+                const label = sourceLabels[source] || source;
+                return (
+                  <span key={source} className="inline-flex max-w-full items-center gap-2 rounded-md border bg-muted/20 px-2 py-1 text-xs">
+                    <SourceIcon source={label} compact />
+                    <span className="truncate">{label}</span>
+                  </span>
+                );
+              })}
             </div>
           ) : (
             <p className="text-sm leading-6 text-muted-foreground">No sources enabled yet.</p>

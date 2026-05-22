@@ -4,8 +4,8 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
-import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const codexDefaultTimeoutMs = 180000;
 const codexMinimumTimeoutMs = 120000;
@@ -28,6 +28,10 @@ function opencodeExecutable() {
     if (existsSync(candidate)) return candidate;
   }
   return "opencode";
+}
+
+function nodeExecutable() {
+  return process.env.OUTREACH_NODE_EXECUTABLE?.trim() || "node";
 }
 
 function stripAnsi(text: string) {
@@ -216,6 +220,51 @@ function runCodexPrompt({
   });
 }
 
+function runFacebookCapture(input: Record<string, unknown>) {
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
+    const scriptPath = join(process.cwd(), "scripts", "facebook-groups-capture.mjs");
+    const child = spawn(nodeExecutable(), [scriptPath], {
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    const timeoutMs = Math.max(
+      typeof input.timeoutMs === "number" ? input.timeoutMs : 180000,
+      180000,
+    );
+    const timeout = setTimeout(() => {
+      child.kill();
+      reject(new Error(`Facebook capture timed out after ${timeoutMs} ms`));
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timeout);
+      if (code !== 0) {
+        reject(new Error(stripAnsi(stderr || stdout).trim() || `Facebook capture exited with ${code}`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(stdout || "{}") as Record<string, unknown>);
+      } catch (error) {
+        reject(error);
+      }
+    });
+
+    child.stdin.end(JSON.stringify(input));
+  });
+}
+
 function readJsonBody(request: IncomingMessage) {
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     let body = "";
@@ -314,6 +363,23 @@ function localJsonProxy() {
           response.end(
             JSON.stringify({
               error: error instanceof Error ? error.message : "Could not inspect OpenCode models",
+            }),
+          );
+        }
+      });
+
+      server.middlewares.use("/__outreach_facebook_capture", async (request, response) => {
+        try {
+          const body = await readJsonBody(request);
+          const output = await runFacebookCapture(body);
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify(output));
+        } catch (error) {
+          response.statusCode = /timed out/i.test(error instanceof Error ? error.message : "") ? 504 : 500;
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              error: error instanceof Error ? error.message : "Facebook capture failed",
             }),
           );
         }

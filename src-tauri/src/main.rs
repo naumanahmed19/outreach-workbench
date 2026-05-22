@@ -982,6 +982,124 @@ fn run_opencode_command(prompt: String, model: Option<String>, timeout_ms: u64) 
     Ok(trimmed)
 }
 
+fn node_executable() -> String {
+    if let Ok(path) = std::env::var("OUTREACH_NODE_EXECUTABLE") {
+        if !path.trim().is_empty() {
+            return path;
+        }
+    }
+
+    "node".to_string()
+}
+
+fn facebook_capture_script_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let current = std::env::current_dir().map_err(|error| error.to_string())?;
+    let mut candidates = vec![
+        current.join("scripts").join("facebook-groups-capture.mjs"),
+        current
+            .join("..")
+            .join("scripts")
+            .join("facebook-groups-capture.mjs"),
+    ];
+
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        candidates.push(resource_dir.join("scripts").join("facebook-groups-capture.mjs"));
+        candidates.push(resource_dir.join("facebook-groups-capture.mjs"));
+    }
+
+    candidates
+        .into_iter()
+        .find(|path| path.exists())
+        .ok_or_else(|| "Could not find scripts/facebook-groups-capture.mjs".to_string())
+}
+
+fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Value, String> {
+    let app_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    fs::create_dir_all(&app_dir).map_err(|error| error.to_string())?;
+    let profile_dir = app_dir.join("facebook-playwright-profile");
+    fs::create_dir_all(&profile_dir).map_err(|error| error.to_string())?;
+
+    if let Value::Object(map) = &mut input {
+        map.insert(
+            "profileDir".to_string(),
+            Value::String(profile_dir.to_string_lossy().to_string()),
+        );
+    } else {
+        input = serde_json::json!({
+            "profileDir": profile_dir.to_string_lossy().to_string()
+        });
+    }
+
+    let script_path = facebook_capture_script_path(&app)?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis();
+    let input_path = std::env::temp_dir().join(format!("outreach-facebook-capture-{}.json", stamp));
+    fs::write(&input_path, serde_json::to_string(&input).map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+
+    let timeout_ms = input
+        .get("timeoutMs")
+        .and_then(Value::as_u64)
+        .unwrap_or(180_000)
+        .max(180_000);
+    let mut child = Command::new(node_executable())
+        .arg(&script_path)
+        .arg("--input")
+        .arg(&input_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| {
+            format!(
+                "Unable to start Node for Facebook capture. Install Node or set OUTREACH_NODE_EXECUTABLE. {}",
+                error
+            )
+        })?;
+
+    let timeout = Duration::from_millis(timeout_ms);
+    let status = match child.wait_timeout(timeout).map_err(|error| error.to_string())? {
+        Some(status) => status,
+        None => {
+            let _ = child.kill();
+            let _ = fs::remove_file(&input_path);
+            return Err(format!(
+                "Facebook capture timed out after {} ms",
+                timeout.as_millis()
+            ));
+        }
+    };
+
+    let mut stdout = String::new();
+    if let Some(mut stream) = child.stdout.take() {
+        let _ = stream.read_to_string(&mut stdout);
+    }
+    let mut stderr = String::new();
+    if let Some(mut stream) = child.stderr.take() {
+        let _ = stream.read_to_string(&mut stderr);
+    }
+    let _ = fs::remove_file(&input_path);
+
+    if !status.success() {
+        let details = if !stderr.trim().is_empty() {
+            stderr.trim()
+        } else {
+            stdout.trim()
+        };
+        return Err(format!("Facebook capture failed: {}", details));
+    }
+
+    serde_json::from_str(&stdout).map_err(|error| {
+        format!(
+            "Facebook capture returned invalid JSON: {}. Output: {}",
+            error,
+            stdout.chars().take(500).collect::<String>()
+        )
+    })
+}
+
 #[tauri::command]
 async fn run_codex_prompt(prompt: String, model: Option<String>, timeout_ms: u64) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -1007,6 +1125,13 @@ async fn run_opencode_prompt(prompt: String, model: Option<String>, timeout_ms: 
         .map_err(|error| error.to_string())?
 }
 
+#[tauri::command]
+async fn capture_facebook_group_posts(app: AppHandle, input: Value) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || run_facebook_capture_command(app, input))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -1020,7 +1145,8 @@ fn main() {
             list_opencode_models,
             run_codex_prompt,
             run_codex_web_search,
-            run_opencode_prompt
+            run_opencode_prompt,
+            capture_facebook_group_posts
         ])
         .run(tauri::generate_context!())
         .expect("error while running Outreach Workbench");
