@@ -43,8 +43,8 @@ function StackOverflowLogoIcon({ className }: { className?: string }) {
   );
 }
 
-function sourceIconMeta(source: string) {
-  const normalized = source.toLowerCase();
+function sourceIconMeta(source?: string) {
+  const normalized = (source || "").toLowerCase();
   if (normalized.includes("reddit")) {
     return {
       icon: RedditLogoIcon,
@@ -77,13 +77,14 @@ function sourceIconMeta(source: string) {
   };
 }
 
-export function SourceIcon({ source, compact = false }: { source: string; compact?: boolean }) {
-  const meta = sourceIconMeta(source);
+export function SourceIcon({ source, compact = false }: { source?: string; compact?: boolean }) {
+  const label = source?.trim() || "Unknown source";
+  const meta = sourceIconMeta(label);
   const Icon = meta.icon;
   return (
     <span
-      aria-label={source}
-      title={source}
+      aria-label={label}
+      title={label}
       className={cn(
         "inline-flex shrink-0 items-center justify-center rounded-md ring-1",
         compact ? "h-4 w-4" : "h-5 w-5",

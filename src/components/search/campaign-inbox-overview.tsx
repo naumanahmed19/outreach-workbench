@@ -151,8 +151,8 @@ export function CampaignInboxOverview({
                 <div className="flex flex-wrap gap-2">
                   {enabledSources.map((source) => (
                     <span key={source} className="inline-flex max-w-full items-center gap-2 rounded-md border bg-muted/20 px-2 py-1 text-xs">
-                      <SourceIcon source={sourceLabels[source]} compact />
-                      <span className="truncate">{sourceLabels[source]}</span>
+                      <SourceIcon source={sourceLabels[source] || source} compact />
+                      <span className="truncate">{sourceLabels[source] || source}</span>
                     </span>
                   ))}
                 </div>
