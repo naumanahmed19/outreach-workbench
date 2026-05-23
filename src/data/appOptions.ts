@@ -5,6 +5,7 @@ import {
   Database,
   FileText,
   History,
+  Info,
   MessageSquareText,
   Palette,
   Search,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import type {
   CampaignCreateStep,
+  FacebookCaptureMode,
   CampaignFormTab,
   CampaignFreshnessWindow,
   OldThreadBehavior,
@@ -72,6 +74,7 @@ export const settingsSections: Array<{
   { key: "rules", label: "Global Rules", description: "Safety, cooldown, and outreach guardrails.", icon: ShieldCheck },
   { key: "history", label: "History", description: "Campaign activity and manual posting record.", icon: History },
   { key: "data", label: "Import/export", description: "Move local app JSON in or out.", icon: Database },
+  { key: "about", label: "About", description: "App purpose, privacy, and local workspace details.", icon: Info },
 ];
 
 export const ruleTypes: RuleType[] = [
@@ -119,7 +122,6 @@ export const searchSourceOptions: Array<{ id: SearchSource; label: string }> = [
   { id: "hacker_news", label: "Hacker News" },
   { id: "stackoverflow", label: "Stack Overflow" },
   { id: "facebook_groups", label: "Facebook Groups" },
-  { id: "custom_web", label: "Custom Web" },
   { id: "google_places", label: "Local Businesses" },
 ];
 
@@ -178,6 +180,11 @@ export const oldThreadBehaviorOptions: Array<{ id: OldThreadBehavior; label: str
   { id: "lower_fit_score", label: "Lower fit score", description: "Keep them visible, but rank them lower" },
   { id: "mark_risk_high", label: "Mark high risk", description: "Keep them visible with a stronger review warning" },
   { id: "allow_warn", label: "Allow with warning", description: "Keep them visible and explain the age" },
+];
+
+export const facebookCaptureModeOptions: Array<{ id: FacebookCaptureMode; label: string; description: string }> = [
+  { id: "posts", label: "Posts only", description: "Capture Facebook group posts as inbox opportunities" },
+  { id: "posts_and_comments", label: "Posts + comments", description: "Capture posts and visible comments as separate opportunities" },
 ];
 
 export const searchSortOptions: Array<{ id: SearchSort; label: string; description: string }> = [

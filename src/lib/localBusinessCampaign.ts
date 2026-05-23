@@ -1,5 +1,5 @@
 import type { Campaign, CampaignSourceTarget, SearchSuggestion } from "../types";
-import { hasNoWebsiteLeadIntent, inferLocalLeadFiltersFromText } from "./localLeadFilters";
+import { inferLocalLeadFiltersFromText } from "./localLeadFilters";
 import { targetFromLine } from "./sourceTargets";
 import { compactText, createId, nowIso, uniqueStrings } from "./utils";
 
@@ -23,13 +23,8 @@ function cleanLocalBusinessQuery(value: string) {
       .replace(/^local\s+(?:business(?:es)?|leads?)\s*:?\s*/i, "")
       .replace(/^places?\s*:?\s*/i, "")
       .replace(/^google\s+(?:places|maps)\s*:?\s*/i, "")
-      .replace(/\b(?:business(?:es)?|individuals?|companies?)\s+(?:who|that|which)\s+(?:do|does|did)\s+not\s+have\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)(?:\s+listed\s+on\s+google\s+maps?)?\b/gi, "businesses")
-      .replace(/\b(?:who|that|which)\s+(?:do|does|did)\s+not\s+have\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)(?:\s+listed\s+on\s+google\s+maps?)?\b/gi, "")
-      .replace(/\b(?:do|does|did|has|have|having)\s+not\s+have\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)(?:\s+listed\s+on\s+google\s+maps?)?\b/gi, "")
-      .replace(/\b(?:doesn't|don't|didn't|hasn't|haven't)\s+have\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)(?:\s+listed\s+on\s+google\s+maps?)?\b/gi, "")
-      .replace(/\b(?:without|with no|no|missing|lacking)\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)\b/gi, "")
       .replace(/\b(?:listed\s+on\s+)?google\s+(?:maps|places)\b/gi, "")
-      .replace(/\b(?:with|must have)\s+(?:website|phone|phone numbers?|reviews?|rating)\b.*$/i, "")
+      .replace(/\b(?:with|must have)\s+(?:phone|phone numbers?|reviews?|rating)\b.*$/i, "")
       .replace(/\b(?:right|same|matching)\s+categor(?:y|ies)\b/gi, "")
       .replace(/\bcategory\s+must\s+match\b/gi, "")
       .replace(/\b(?:as leads?|for outreach|to contact)\b/gi, "")
@@ -67,7 +62,6 @@ function localBusinessTargets(campaign: Campaign, query: string): CampaignSource
 function localBusinessSuggestions(current: SearchSuggestion[], query: string): SearchSuggestion[] {
   if (!query) return current;
   const now = nowIso();
-  const noWebsiteIntent = hasNoWebsiteLeadIntent(query);
   const next: SearchSuggestion[] = [
     {
       id: createId("suggestion"),
@@ -75,16 +69,6 @@ function localBusinessSuggestions(current: SearchSuggestion[], query: string): S
       reason: "Primary local business category and location from the campaign brief.",
       source: "google_places",
       kind: "core",
-      createdAt: now,
-    },
-    {
-      id: createId("suggestion"),
-      query: noWebsiteIntent ? query : `${query} with website`,
-      reason: noWebsiteIntent
-        ? "Prioritize businesses whose Google listing does not expose a website."
-        : "Prioritize businesses with a website for manual contact enrichment.",
-      source: "google_places",
-      kind: "source",
       createdAt: now,
     },
   ];
@@ -121,7 +105,6 @@ export function applyLocalBusinessCampaignDefaults(campaign: Campaign, brief = "
 
   const query = localBusinessQuery(campaign, brief);
   const localLeadFilters = inferLocalLeadFiltersFromText(`${brief} ${query} ${campaign.description}`, campaign.localLeadFilters);
-  const noWebsiteIntent = localLeadFilters.preferNoWebsite;
   const audience = query ? sentenceCase(query) : "Local businesses matching this category and location";
   const nextTopics = uniqueStrings([query, ...campaign.targetTopics].filter(Boolean));
   const shouldReplaceAudience = !campaign.targetAudience || isConsumerAudience(campaign.targetAudience);
@@ -134,18 +117,17 @@ export function applyLocalBusinessCampaignDefaults(campaign: Campaign, brief = "
     localLeadFilters,
     targetAudience: shouldReplaceAudience ? audience : campaign.targetAudience,
     description: shouldReplaceDescription
-      ? `Find ${query || "matching local businesses"} as local business leads, review their public website and contact paths, and prepare manual outreach.`
+      ? `Find ${query || "matching local businesses"} as local business leads, review their public contact paths, and prepare manual outreach.`
       : campaign.description,
     sourceTargets: localBusinessTargets(campaign, query),
     targetTopics: nextTopics,
     positiveSignals: uniqueStrings([
       ...campaign.positiveSignals,
-      ...(noWebsiteIntent ? ["no website listed", "has phone"] : ["has website", "has phone"]),
+      "has phone",
       "active local business",
     ]),
     negativeSignals: uniqueStrings([
       ...campaign.negativeSignals,
-      ...(noWebsiteIntent ? ["has website listed"] : []),
       "closed permanently",
       "chain headquarters only",
       "unrelated category",

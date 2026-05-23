@@ -203,8 +203,11 @@ export function AppTitleBar({
         </>
       ) : (
         <>
-          <div className="min-w-0 flex-1" />
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Bot className="h-3.5 w-3.5 shrink-0" />
+            <span className="shrink-0 truncate">Outreach Workbench</span>
+          </div>
+          <div className="min-w-0 flex-1 px-4">
             <AppTitleCommandBox commands={commands} onSelectCommand={onSelectCommand} />
           </div>
           <div className="min-w-0 flex-1" />

@@ -7,7 +7,6 @@ const allowedSources: SearchSource[] = [
   "hacker_news",
   "stackoverflow",
   "facebook_groups",
-  "custom_web",
   "google_places",
 ];
 

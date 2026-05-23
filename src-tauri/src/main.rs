@@ -819,6 +819,7 @@ fn run_codex_command(
     timeout_ms: u64,
     live_search: bool,
     output_schema: Option<Value>,
+    minimum_timeout_ms: u64,
 ) -> Result<String, String> {
     if prompt.trim().is_empty() {
         return Err("Prompt is empty".to_string());
@@ -872,7 +873,7 @@ fn run_codex_command(
         )
     })?;
 
-    let timeout = Duration::from_millis(timeout_ms.max(120_000));
+    let timeout = Duration::from_millis(timeout_ms.max(minimum_timeout_ms));
     let status = match child.wait_timeout(timeout).map_err(|error| error.to_string())? {
         Some(status) => status,
         None => {
@@ -1013,28 +1014,65 @@ fn facebook_capture_script_path(app: &AppHandle) -> Result<PathBuf, String> {
         .ok_or_else(|| "Could not find scripts/facebook-groups-capture.mjs".to_string())
 }
 
+fn read_partial_facebook_capture(path: &PathBuf, reason: &str) -> Option<Value> {
+    let raw = fs::read_to_string(path).ok()?;
+    let mut value: Value = serde_json::from_str(&raw).ok()?;
+    let result_count = value
+        .get("results")
+        .and_then(Value::as_array)
+        .map(|results| results.len())
+        .unwrap_or(0);
+    if result_count == 0 {
+        return None;
+    }
+
+    if let Value::Object(map) = &mut value {
+        let debug = map
+            .entry("debug".to_string())
+            .or_insert_with(|| serde_json::json!({}));
+        if let Value::Object(debug_map) = debug {
+            debug_map.insert("partial".to_string(), Value::Bool(true));
+            debug_map.insert(
+                "partialReason".to_string(),
+                Value::String(reason.to_string()),
+            );
+        }
+    }
+
+    Some(value)
+}
+
 fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Value, String> {
     let app_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
     fs::create_dir_all(&app_dir).map_err(|error| error.to_string())?;
     let profile_dir = app_dir.join("facebook-playwright-profile");
     fs::create_dir_all(&profile_dir).map_err(|error| error.to_string())?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis();
+    let partial_output_path = std::env::temp_dir().join(format!(
+        "outreach-facebook-capture-partial-{}.json",
+        stamp
+    ));
 
     if let Value::Object(map) = &mut input {
         map.insert(
             "profileDir".to_string(),
             Value::String(profile_dir.to_string_lossy().to_string()),
         );
+        map.insert(
+            "partialOutputPath".to_string(),
+            Value::String(partial_output_path.to_string_lossy().to_string()),
+        );
     } else {
         input = serde_json::json!({
-            "profileDir": profile_dir.to_string_lossy().to_string()
+            "profileDir": profile_dir.to_string_lossy().to_string(),
+            "partialOutputPath": partial_output_path.to_string_lossy().to_string()
         });
     }
 
     let script_path = facebook_capture_script_path(&app)?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
-        .as_millis();
     let input_path = std::env::temp_dir().join(format!("outreach-facebook-capture-{}.json", stamp));
     fs::write(&input_path, serde_json::to_string(&input).map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
@@ -1064,11 +1102,14 @@ fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Valu
         Some(status) => status,
         None => {
             let _ = child.kill();
+            let reason = format!("Facebook capture timed out after {} ms", timeout.as_millis());
+            let partial = read_partial_facebook_capture(&partial_output_path, &reason);
             let _ = fs::remove_file(&input_path);
-            return Err(format!(
-                "Facebook capture timed out after {} ms",
-                timeout.as_millis()
-            ));
+            let _ = fs::remove_file(&partial_output_path);
+            if let Some(value) = partial {
+                return Ok(value);
+            }
+            return Err(reason);
         }
     };
 
@@ -1088,22 +1129,37 @@ fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Valu
         } else {
             stdout.trim()
         };
+        let partial = read_partial_facebook_capture(&partial_output_path, details);
+        let _ = fs::remove_file(&partial_output_path);
+        if let Some(value) = partial {
+            return Ok(value);
+        }
         return Err(format!("Facebook capture failed: {}", details));
     }
 
-    serde_json::from_str(&stdout).map_err(|error| {
-        format!(
-            "Facebook capture returned invalid JSON: {}. Output: {}",
-            error,
-            stdout.chars().take(500).collect::<String>()
-        )
-    })
+    let output = match serde_json::from_str(&stdout) {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            let reason = format!(
+                "Facebook capture returned invalid JSON: {}. Output: {}",
+                error,
+                stdout.chars().take(500).collect::<String>()
+            );
+            if let Some(value) = read_partial_facebook_capture(&partial_output_path, &reason) {
+                Ok(value)
+            } else {
+                Err(reason)
+            }
+        }
+    };
+    let _ = fs::remove_file(&partial_output_path);
+    output
 }
 
 #[tauri::command]
 async fn run_codex_prompt(prompt: String, model: Option<String>, timeout_ms: u64) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        run_codex_command(prompt, model, timeout_ms, false, None)
+        run_codex_command(prompt, model, timeout_ms, false, None, 120_000)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1112,7 +1168,7 @@ async fn run_codex_prompt(prompt: String, model: Option<String>, timeout_ms: u64
 #[tauri::command]
 async fn run_codex_web_search(prompt: String, model: Option<String>, timeout_ms: u64) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        run_codex_command(prompt, model, timeout_ms, true, Some(codex_search_schema()))
+        run_codex_command(prompt, model, timeout_ms, true, Some(codex_search_schema()), 30_000)
     })
     .await
     .map_err(|error| error.to_string())?

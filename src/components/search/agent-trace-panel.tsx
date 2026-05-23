@@ -16,6 +16,10 @@ function ProgressStatusIcon({ status }: { status: PipelineProgressStatus }) {
   return <CircleHelp className="h-3.5 w-3.5 text-muted-foreground" />;
 }
 
+function displayTraceStatus(status: PipelineProgressStatus, isRunning: boolean): PipelineProgressStatus {
+  return !isRunning && status === "running" ? "complete" : status;
+}
+
 function TraceBlock({ label, value }: { label: string; value: unknown }) {
   return (
     <div>
@@ -61,10 +65,11 @@ export function AgentTracePanel({
     .map((step) => {
       const items = trace.filter((item) => item.stage === step.stage);
       const latest = items.at(-1);
+      const status = displayTraceStatus(latest?.status || step.status, isRunning);
       return {
         stage: step.stage,
         label: step.label,
-        status: latest?.status || step.status,
+        status,
         detail: latest?.detail || step.detail,
         items,
       };
@@ -125,7 +130,7 @@ export function AgentTracePanel({
                     <div key={item.id} className="min-w-0">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 items-start gap-2">
-                          <ProgressStatusIcon status={item.status} />
+                          <ProgressStatusIcon status={displayTraceStatus(item.status, isRunning)} />
                           <div className="min-w-0">
                             <div className="truncate font-medium text-foreground">{item.title}</div>
                             {item.detail ? <div className="mt-0.5 text-muted-foreground">{item.detail}</div> : null}

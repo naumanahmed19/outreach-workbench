@@ -123,6 +123,25 @@ export function normalizeDiscussionUrl(url: string) {
   return (canonicalizeDiscussionUrl(url)?.url || url).replace(/[?#].*$/, "").replace(/\/$/, "").toLowerCase();
 }
 
+export function facebookCapturedDiscussionKey(rawUrl: string) {
+  const cleaned = trimUrl(rawUrl);
+  if (!/#captured-[a-z0-9]+/i.test(cleaned)) return "";
+
+  try {
+    const parsed = new URL(cleaned);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+    if (host !== "facebook.com") return "";
+
+    const path = parsed.pathname.replace(/\/+/g, "/").replace(/\/$/, "");
+    if (!/^\/groups\/[^/]+$/i.test(path)) return "";
+
+    const capturedHash = parsed.hash.match(/^#captured-[a-z0-9]+/i)?.[0];
+    return capturedHash ? `facebook_captured:${path.toLowerCase()}${capturedHash.toLowerCase()}` : "";
+  } catch {
+    return "";
+  }
+}
+
 export function isDiscussionUrl(url: string) {
   return Boolean(canonicalizeDiscussionUrl(url));
 }
@@ -136,6 +155,7 @@ export function searchResultFromUrl(rawUrl: string, content?: string): SearchRes
     url: details.url,
     source: details.source,
     community: details.community,
+    contentKind: "post",
     ageLabel: "imported",
     activityLabel: "manual URL",
     content: content || `Imported discussion URL: ${details.url}`,

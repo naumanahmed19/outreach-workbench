@@ -14,6 +14,7 @@ import type {
   ResultRiskFilter,
   ResultSort,
   ResultStatusFilter,
+  ResultWebsiteFilter,
   SearchSource,
   SettingsSectionKey,
   ViewKey,
@@ -43,6 +44,7 @@ export interface WorkbenchUiState {
   runningSearchViewId?: string;
   resultRiskFilter: ResultRiskFilter;
   resultStatusFilter: ResultStatusFilter;
+  resultWebsiteFilter: ResultWebsiteFilter;
   hideWeakResults: boolean;
   resultSort: ResultSort;
   providerTestStatus: string;
@@ -95,6 +97,7 @@ function createInitialUiState(): WorkbenchUiState {
     runningSearchViewId: undefined,
     resultRiskFilter: "all",
     resultStatusFilter: "all",
+    resultWebsiteFilter: "all",
     hideWeakResults: false,
     resultSort: "best_fit",
     providerTestStatus: "Not tested yet.",

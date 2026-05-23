@@ -1,5 +1,6 @@
 import type { AppSettings, AppState, Campaign, GlobalRule, SearchSource } from "../types";
 import { defaultCampaignType } from "./campaignTypes";
+import { defaultFacebookCaptureMode } from "../lib/facebookCapture";
 import { defaultLocalLeadFilters } from "../lib/localLeadFilters";
 import { createId, nowIso } from "../lib/utils";
 
@@ -169,6 +170,8 @@ export function createEmptyCampaign(name = ""): Campaign {
     targetAudience: "",
     enabledSearchSources: defaultSearchSources,
     sourceTargets: [],
+    facebookCaptureMode: defaultFacebookCaptureMode,
+    allowRedditBroadFallback: false,
     localLeadFilters: defaultLocalLeadFilters,
     freshnessWindow: "quarter",
     oldThreadBehavior: "lower_fit_score",

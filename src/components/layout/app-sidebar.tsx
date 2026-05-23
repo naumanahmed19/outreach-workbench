@@ -1,18 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  Bot,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Ellipsis,
-  FileText,
-  Loader2,
-  Pencil,
-  Plus,
-  Search,
-  Settings2,
-  Trash2,
-} from "lucide-react";
+import { Check, ChevronDown, Ellipsis, FileText, Loader2, Pencil, Plus, Search, Settings2, Trash2 } from "lucide-react";
 import {
   campaignCreateSteps,
   campaignFormTabs,
@@ -428,18 +415,6 @@ export function AppSidebar({
     >
       <SidebarHeader>
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton className="h-10 px-2">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <Bot className="h-4 w-4" />
-              </div>
-              <div className="grid min-w-0 flex-1 text-left">
-                <span className="truncate text-sm font-semibold">Outreach Workbench</span>
-                <span className="truncate text-xs text-muted-foreground">Local-first desktop</span>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
-            </SidebarMenuButton>
-          </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton onClick={onCreateCampaign}>
               <Plus className="h-4 w-4" />

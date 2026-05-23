@@ -1,5 +1,5 @@
 import { sourceTargetsForSource } from "../lib/sourceTargets";
-import { hasNoWebsiteLeadIntent, inferLocalLeadFiltersFromText, normalizeLocalLeadFilters } from "../lib/localLeadFilters";
+import { inferLocalLeadFiltersFromText, normalizeLocalLeadFilters } from "../lib/localLeadFilters";
 import { compactText, uniqueStrings } from "../lib/utils";
 import type { AppSettings, Campaign, LocalLeadContact, LocalLeadSearchData, SearchResult } from "../types";
 import type { JsonRequestOptions } from "./httpClient";
@@ -79,13 +79,8 @@ function cleanPromptForPlaceSearch(value: string) {
   return value
     .replace(/^find\s+(?:local\s+)?(?:businesses|places|leads)\s*:?\s*/i, "")
     .replace(/^local\s+business(?:es)?\s*:?\s*/i, "")
-    .replace(/\b(?:business(?:es)?|individuals?|companies?)\s+(?:who|that|which)\s+(?:do|does|did)\s+not\s+have\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)(?:\s+listed\s+on\s+google\s+maps?)?\b/gi, "businesses")
-    .replace(/\b(?:who|that|which)\s+(?:do|does|did)\s+not\s+have\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)(?:\s+listed\s+on\s+google\s+maps?)?\b/gi, "")
-    .replace(/\b(?:do|does|did|has|have|having)\s+not\s+have\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)(?:\s+listed\s+on\s+google\s+maps?)?\b/gi, "")
-    .replace(/\b(?:doesn't|don't|didn't|hasn't|haven't)\s+have\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)(?:\s+listed\s+on\s+google\s+maps?)?\b/gi, "")
-    .replace(/\b(?:without|with no|no|missing|lacking)\s+(?:a\s+)?(?:web\s*sites?|sites?|online presence)\b/gi, "")
     .replace(/\b(?:listed\s+on\s+)?google\s+(?:maps|places)\b/gi, "")
-    .replace(/\b(?:with|must have)\s+(?:website|phone|reviews?|rating)\b.*$/i, "")
+    .replace(/\b(?:with|must have)\s+(?:phone|reviews?|rating)\b.*$/i, "")
     .replace(/\b(?:right|same|matching)\s+categor(?:y|ies)\b/gi, "")
     .replace(/\bcategory\s+must\s+match\b/gi, "")
     .replace(/\s+/g, " ")
@@ -442,12 +437,10 @@ function filterLocalLeadResults(
   const filters = inferLocalLeadFiltersFromText(filterSourceText, normalizeLocalLeadFilters(campaign?.localLeadFilters));
   const categoryTerms = categoryTermsFromQueries([query]);
   const locationHints = locationHintsFromQueries([query, ...queries], defaultLocation);
-  const requireNoWebsite = filters.preferNoWebsite || hasNoWebsiteLeadIntent(filterSourceText);
-  const requireCategoryMatch = filters.requireCategoryMatch;
+  const requireCategoryMatch = false;
   const requireLocationMatch = filters.requireLocationMatch || locationHints.length > 0;
   const removed = {
     closed: 0,
-    hasWebsite: 0,
     missingPhone: 0,
     categoryMismatch: 0,
     locationMismatch: 0,
@@ -463,16 +456,8 @@ function filterLocalLeadResults(
       removed.closed += 1;
       return false;
     }
-    if (requireNoWebsite && lead.website) {
-      removed.hasWebsite += 1;
-      return false;
-    }
     if (filters.requirePhone && !lead.phone) {
       removed.missingPhone += 1;
-      return false;
-    }
-    if (requireCategoryMatch && categoryTerms.length && !hasCategoryTermMatch(text, categoryTerms)) {
-      removed.categoryMismatch += 1;
       return false;
     }
     if (requireLocationMatch && locationHints.length && !hasAnyTerm(`${lead.address || ""} ${result.community}`.toLowerCase(), locationHints)) {
@@ -483,12 +468,9 @@ function filterLocalLeadResults(
   });
 
   return {
-    results: filters.preferNoWebsite
-      ? [...kept].sort((left, right) => Number(Boolean(left.localLead?.website)) - Number(Boolean(right.localLead?.website)))
-      : kept,
+    results: kept,
     filters,
     hardFilters: {
-      requireNoWebsite,
       requireCategoryMatch,
       requireLocationMatch,
     },
@@ -518,20 +500,8 @@ export class GooglePlacesProvider implements SearchProvider {
       ? 'Search contains "near me" or "local area", but no default local search location is set.'
       : undefined;
     const maxResults = Math.min(Math.max(this.settings.maxSearchResults || 18, 1), 20);
-    const filterSourceText = [
-      query,
-      campaign?.description,
-      campaign?.targetAudience,
-      ...(campaign?.targetTopics || []),
-      ...(campaign?.positiveSignals || []),
-      ...(campaign?.negativeSignals || []),
-    ].filter(Boolean).join(" ");
-    const searchFilters = inferLocalLeadFiltersFromText(filterSourceText, normalizeLocalLeadFilters(campaign?.localLeadFilters));
-    const wantsNoWebsite = searchFilters.preferNoWebsite || hasNoWebsiteLeadIntent(filterSourceText);
-    const searchPageCount = wantsNoWebsite ? 3 : 2;
-    const candidateLimit = wantsNoWebsite
-      ? Math.min(80, Math.max(maxResults * 8, 40))
-      : Math.min(45, Math.max(maxResults * 3, maxResults));
+    const searchPageCount = 2;
+    const candidateLimit = Math.min(45, Math.max(maxResults * 3, maxResults));
     const attempts: Array<{ query: string; count: number; error?: string }> = [];
 
     if (!apiKey) {
@@ -573,7 +543,6 @@ export class GooglePlacesProvider implements SearchProvider {
       } else {
         detailsMissingCount += 1;
       }
-      if (wantsNoWebsite && !details) return undefined;
       const merged = { ...place, ...(details || {}) };
       const placeId = merged.place_id;
       if (!placeId || !merged.name) return undefined;

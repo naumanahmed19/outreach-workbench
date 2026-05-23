@@ -41,6 +41,9 @@ function sortInstruction(settings: AppSettings) {
 
 function sourceInstructions(campaign?: Campaign) {
   const sources = enabledSources(campaign);
+  const redditTargets = sourceTargetsForSource(campaign, "reddit")
+    .flatMap((target) => [target.url || target.label])
+    .filter(Boolean);
   const customDomains = sourceTargetsForSource(campaign, "custom_web")
     .flatMap((target) => [target.url || target.label])
     .filter(Boolean);
@@ -57,6 +60,11 @@ function sourceInstructions(campaign?: Campaign) {
   ].filter(Boolean);
 
   const manualNotes = [
+    sources.includes("reddit") && redditTargets.length
+      ? campaign?.allowRedditBroadFallback
+        ? `Reddit: search saved subreddit targets first (${redditTargets.join(", ")}). Broad Reddit fallback is allowed only if target subreddits have no useful results.`
+        : `Reddit: use only posts from saved subreddit targets (${redditTargets.join(", ")}). Do not return broad Reddit results outside those subreddits.`
+      : "",
     sources.includes("facebook_groups")
       ? `Facebook Groups are manual/public targets. Use only public or web-search-visible group posts from these targets: ${facebookTargets.join(", ") || "saved Facebook group targets"}.`
       : "",

@@ -5,5 +5,5 @@ export const customWebSourceStrategy: SourceStrategyDefinition = {
   label: "Custom Web",
   providerPath: "agent_capable",
   resultKind: "discussion",
-  description: "Search user-specified public web targets or pasted URLs when no dedicated API source exists.",
+  description: "Search user-specified public web targets when no dedicated API source exists.",
 };

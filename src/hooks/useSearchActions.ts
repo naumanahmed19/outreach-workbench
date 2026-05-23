@@ -18,6 +18,7 @@ import type {
   PipelineProgressEvent,
   SearchRun,
   SearchSource,
+  SearchTraceItem,
 } from "../types";
 
 function countLabel(count: number, singular: string, plural = `${singular}s`) {
@@ -29,6 +30,14 @@ function compactPrompt(value: string) {
   return compact.length > 90 ? `${compact.slice(0, 87)}...` : compact;
 }
 
+function searchPromptContainsUrl(value: string) {
+  return /(?:https?:\/\/|www\.)\S+|\b(?:facebook\.com|reddit\.com|redd\.it|stackoverflow\.com|news\.ycombinator\.com)\/\S+/i.test(value);
+}
+
+function shouldPersistTraceEvent(event: PipelineProgressEvent) {
+  return event.traceTitle || event.traceInput !== undefined || event.traceOutput !== undefined || event.traceMeta !== undefined;
+}
+
 function validSourceScopeForCampaign(sources: SearchSource[] | undefined, campaign: Campaign) {
   if (!sources?.length) return undefined;
   const enabledSources = new Set(campaign.enabledSearchSources);
@@ -36,37 +45,60 @@ function validSourceScopeForCampaign(sources: SearchSource[] | undefined, campai
   return sourceScope.length ? sourceScope : undefined;
 }
 
+const disabledSearchSources = new Set<SearchSource>(["custom_web"]);
+
+function enabledRunnableSources(campaign: Campaign) {
+  return campaign.enabledSearchSources.filter((source) => !disabledSearchSources.has(source));
+}
+
 function searchProviderIssue(snapshot: unknown) {
   const text = JSON.stringify(snapshot || {}).toLowerCase();
   const hasTimeout = text.includes("timed out") || text.includes("timeout");
   const hasForbidden = text.includes("403 forbidden") || text.includes("\"403");
   const hasManualOnly = hasNonEmptyManualOnlySources(snapshot) || text.includes("manual/custom sources skipped");
+  const hasCustomWebOnly = hasManualOnlySource(snapshot, "custom_web");
   const hasMissingPlacesKey = text.includes("google places api key missing");
   const hasPlacesFilterRemoval = hasAllPlacesCandidatesRemovedByFilters(snapshot);
   const hasPlacesInvalidRequest = text.includes("google places search failed with invalid_request");
+  const hasFacebookCapture = hasFacebookCaptureSnapshot(snapshot);
 
   if (hasMissingPlacesKey) {
     return "Local Businesses search needs a Google Places API key. Add it in Settings > Search, then run the search again.";
   }
   if (hasPlacesFilterRemoval) {
-    return "Local Businesses found Places candidates, but the lead filters removed all of them. Try a broader prompt or relax no-website/category/location filters.";
+    return "Local Businesses found Places candidates, but the lead filters removed all of them. Try a broader prompt or relax phone/location filters.";
   }
   if (hasPlacesInvalidRequest) {
     return 'Google Places rejected the local business query. Try a simple category plus location, for example "dentists in Lahore".';
   }
   if (hasTimeout && hasForbidden) {
-    return "Search providers failed before ranking: agent web search timed out and Reddit API fallback was blocked with 403. Try again, switch to Codex web search/desktop search, broaden enabled sources, or paste public thread URLs.";
+    return "Search providers failed before ranking: agent web search timed out and Reddit API fallback was blocked with 403. Try again, switch to Codex web search/desktop search, or broaden enabled sources.";
+  }
+  if (hasTimeout && hasFacebookCapture) {
+    return "Facebook capture timed out before ranking. Leave the Playwright browser open, finish login/checkpoint if needed, keep the group feed visible, then run it again.";
+  }
+  if (hasTimeout && hasCustomWebOnly) {
+    return "Custom Web search timed out before ranking. Try a more specific search term, fewer custom targets, or a public forum with a searchable URL pattern.";
   }
   if (hasTimeout) {
     return "Search provider timed out before ranking. Try a narrower search angle, fewer enabled sources, or run it again.";
   }
   if (hasForbidden) {
-    return "Reddit API fallback was blocked with 403 before ranking. Try agent web search, paste thread URLs, or use another source/provider.";
+    return "Reddit API fallback was blocked with 403 before ranking. Try agent web search or use another source/provider.";
   }
   if (hasManualOnly) {
-    return "Only manual/custom sources were available to fallback search. Use agent web search for those sources or paste public thread URLs.";
+    return "Only manual/custom sources were available to fallback search. Use agent web search for those sources or add source targets in campaign settings.";
   }
   return "No raw source results came back, so there was nothing to rank. Try a broader search angle or switch search provider.";
+}
+
+function hasFacebookCaptureSnapshot(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const root = value as Record<string, unknown>;
+  const facebook = root.facebook;
+  if (!facebook || typeof facebook !== "object") return false;
+  const text = JSON.stringify(facebook).toLowerCase();
+  return text.includes("facebook") && (text.includes("playwright") || text.includes("capture") || text.includes("groups"));
 }
 
 function hasAllPlacesCandidatesRemovedByFilters(value: unknown): boolean {
@@ -84,6 +116,14 @@ function hasAllPlacesCandidatesRemovedByFilters(value: unknown): boolean {
     if (preFilterCount > 0 && resultCount === 0 && removedCount > 0) return true;
   }
   return Object.values(input).some(hasAllPlacesCandidatesRemovedByFilters);
+}
+
+function hasManualOnlySource(value: unknown, source: SearchSource): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some((item) => hasManualOnlySource(item, source));
+  const input = value as Record<string, unknown>;
+  if (Array.isArray(input.manualOnlySources) && input.manualOnlySources.includes(source)) return true;
+  return Object.values(input).some((item) => hasManualOnlySource(item, source));
 }
 
 function hasNonEmptyManualOnlySources(value: unknown): boolean {
@@ -168,6 +208,17 @@ export function useSearchActions({
     });
   }
 
+  function rejectUrlSearch(viewId = activeSearchViewId) {
+    const message = "Search accepts search terms only. Add group/community URLs in campaign sources.";
+    const readyMessage = "Ready for a search term.";
+    setSearchIssue(viewId, message);
+    setSearchStatus(viewId, readyMessage);
+    setRunStatus(readyMessage);
+    toast.warning("Use a search term", {
+      description: "URLs are configured in campaign sources, not the search box.",
+    });
+  }
+
   async function runSearch(
     searchPrompt: string,
     campaignOverride?: Campaign,
@@ -182,6 +233,10 @@ export function useSearchActions({
     const trimmedPrompt = searchPrompt.trim();
     const campaignForRun = campaignOverride || selectedCampaign;
     if (!campaignForRun) return;
+    if (trimmedPrompt && searchPromptContainsUrl(trimmedPrompt)) {
+      rejectUrlSearch(options?.targetSavedSearchId || activeSearchViewId);
+      return;
+    }
     const isLatestCheck = options?.preferLatest || !trimmedPrompt;
     const currentState = stateRef.current;
     const selectedViewId = selectedSearchRunIdRef.current;
@@ -202,14 +257,31 @@ export function useSearchActions({
         (options?.useComposerSourceOverride && searchSourceOverride ? [searchSourceOverride] : undefined),
       campaignForRun,
     );
-    const campaignForSearch = sourceScope
+    let campaignForSearch = sourceScope
       ? { ...campaignForRun, enabledSearchSources: sourceScope }
       : campaignForRun;
+    const runnableSources = enabledRunnableSources(campaignForSearch);
+    if (runnableSources.length !== campaignForSearch.enabledSearchSources.length) {
+      if (!runnableSources.length) {
+        const disabledMessage = "Custom Web is disabled for now. Enable another source in campaign settings before searching.";
+        const viewId = targetSavedSearchId || activeSearchViewId;
+        setSearchIssue(viewId, disabledMessage);
+        setSearchStatus(viewId, disabledMessage);
+        setRunStatus(disabledMessage);
+        toast.warning("Custom Web disabled", {
+          description: "Use Reddit, Hacker News, Stack Overflow, Facebook Groups, or Local Businesses for now.",
+        });
+        return;
+      }
+      campaignForSearch = { ...campaignForSearch, enabledSearchSources: runnableSources };
+    }
     const effectivePrompt = trimmedPrompt || campaignDefaultSearchPrompt(campaignForSearch);
     if (!effectivePrompt.trim()) {
       setSearchIssue(activeSearchViewId, "Add a little campaign setup first, then search can run without a separate angle.");
       return;
     }
+    const defaultPrompt = campaignDefaultSearchPrompt(campaignForSearch);
+    const sourcePrompt = trimmedPrompt && trimmedPrompt !== defaultPrompt ? trimmedPrompt : "";
     const stateForRun = isLatestCheck
       ? { ...currentState, settings: { ...currentState.settings, searchSort: "latest" as const } }
       : currentState;
@@ -262,18 +334,37 @@ export function useSearchActions({
         duration: 3500,
       });
     }
+    const traceStartedAt = Date.now();
+    const persistedTrace: SearchTraceItem[] = [];
+    function recordProgress(event: PipelineProgressEvent) {
+      updateSearchProgress(runViewId, event);
+      if (!shouldPersistTraceEvent(event)) return;
+      persistedTrace.push({
+        id: createId("trace"),
+        stage: event.stage,
+        label: event.label,
+        status: event.status,
+        detail: event.detail || "",
+        title: event.traceTitle || event.label,
+        elapsedMs: Date.now() - traceStartedAt,
+        input: event.traceInput,
+        output: event.traceOutput,
+        meta: event.traceMeta,
+      });
+    }
     await waitForBrowserPaint();
     try {
       const result = await runAgentPipeline({
         prompt: effectivePrompt,
+        sourcePrompt,
         campaign: campaignForSearch,
         state: stateForRun,
         llm: activeLLM,
         search: searchForRun,
         searchRunId: pendingRunId,
-        onProgress: (event) => updateSearchProgress(runViewId, event),
+        onProgress: recordProgress,
       });
-      updateSearchProgress(runViewId, {
+      recordProgress({
         stage: "store_results",
         label: "Save",
         status: "running",
@@ -285,15 +376,16 @@ export function useSearchActions({
           snapshots: result.snapshots.length,
         },
       });
-      const existingCampaignUrls = new Set(
+      const existingCampaignOpportunityKeys = new Set(
         stateRef.current.opportunities
           .filter((opportunity) => opportunity.campaignId === campaignForRun.id)
           .map((opportunity) => opportunityKey(opportunity)),
       );
       const matchedOpportunityKeys = Array.from(new Set(result.opportunities.map((opportunity) => opportunityKey(opportunity))));
-      const newOpportunities = result.opportunities.filter(
-        (opportunity) => !existingCampaignUrls.has(opportunityKey(opportunity)),
-      );
+      const isNewSavedSearch = !targetSavedSearchId;
+      const newOpportunities = isNewSavedSearch
+        ? result.opportunities
+        : result.opportunities.filter((opportunity) => !existingCampaignOpportunityKeys.has(opportunityKey(opportunity)));
       const aiAnalysisOpportunityIds = newOpportunities
         .filter((opportunity) => (opportunity.analysisStatus || "local") === "local")
         .map((opportunity) => opportunity.id);
@@ -302,12 +394,16 @@ export function useSearchActions({
       const newLocalLeadProfiles = result.localLeadProfiles.filter((profile) =>
         newOpportunityIds.has(profile.opportunityId),
       );
-      const duplicateOpportunityCount = Math.max(0, result.opportunities.length - newOpportunities.length);
+      const duplicateOpportunityCount = isNewSavedSearch
+        ? 0
+        : Math.max(0, result.opportunities.length - newOpportunities.length);
+      const previouslySavedMatchCount = result.opportunities.filter((opportunity) =>
+        existingCampaignOpportunityKeys.has(opportunityKey(opportunity)),
+      ).length;
       const localBusinessOnly = isLocalBusinessOnlyCampaign(campaignForSearch);
       const duplicateStatusMessage = localBusinessOnly
         ? `Search ready. ${countLabel(duplicateOpportunityCount, "saved lead")} already matched this search; no new leads were added.`
         : `Search ready. ${countLabel(duplicateOpportunityCount, "saved opportunity", "saved opportunities")} already matched this search; no new opportunities were added.`;
-      const isNewSavedSearch = !targetSavedSearchId;
       const savedSearchRun = {
         ...result.searchRun,
         savedSearchId,
@@ -318,7 +414,9 @@ export function useSearchActions({
       const providerIssue = searchProviderIssue(searchForRun.getDebugSnapshot?.());
       const readyStatus = !result.opportunities.length
         ? providerIssue
-        : newOpportunities.length
+        : newOpportunities.length && isNewSavedSearch
+          ? `Search ready. ${countLabel(newOpportunities.length, localBusinessOnly ? "result" : "result")} saved as a separate search.`
+          : newOpportunities.length
         ? `Search ready. ${newOpportunities.length} new unique opportunit${
             newOpportunities.length === 1 ? "y" : "ies"
           } saved${targetSavedSearchId ? " to this saved search" : ""}.`
@@ -331,19 +429,7 @@ export function useSearchActions({
         selectedSearchRunIdRef.current = savedSearchId;
         setSearchTraceViewId(savedSearchId);
       }
-      setState((current) => {
-        const next = {
-          ...current,
-          searchRuns: [savedSearchRun, ...current.searchRuns.filter((run) => run.id !== savedSearchRun.id)],
-          opportunities: [...newOpportunities, ...current.opportunities],
-          localLeadProfiles: [...newLocalLeadProfiles, ...current.localLeadProfiles],
-          threadSnapshots: [...newSnapshots, ...current.threadSnapshots],
-          llmRuns: [...result.llmRuns, ...current.llmRuns],
-        };
-        stateRef.current = next;
-        return next;
-      });
-      updateSearchProgress(runViewId, {
+      const saveCompleteEvent: PipelineProgressEvent = {
         stage: "store_results",
         label: "Save",
         status: "complete",
@@ -359,8 +445,23 @@ export function useSearchActions({
           foundOpportunities: result.opportunities.length,
           savedOpportunities: newOpportunities.length,
           duplicatesAlreadyInCampaign: duplicateOpportunityCount,
+          previouslySavedMatches: previouslySavedMatchCount,
           matchedSavedResults: matchedOpportunityKeys.length,
         },
+      };
+      recordProgress(saveCompleteEvent);
+      savedSearchRun.debugTrace = [...persistedTrace];
+      setState((current) => {
+        const next = {
+          ...current,
+          searchRuns: [savedSearchRun, ...current.searchRuns.filter((run) => run.id !== savedSearchRun.id)],
+          opportunities: [...newOpportunities, ...current.opportunities],
+          localLeadProfiles: [...newLocalLeadProfiles, ...current.localLeadProfiles],
+          threadSnapshots: [...newSnapshots, ...current.threadSnapshots],
+          llmRuns: [...result.llmRuns, ...current.llmRuns],
+        };
+        stateRef.current = next;
+        return next;
       });
       if (!result.opportunities.length) {
         setSearchIssue(runViewId, providerIssue);
@@ -397,13 +498,23 @@ export function useSearchActions({
       if (stillViewingRun) {
         setRunStatus(`Provider failed: ${message}`);
       }
-      updateSearchProgress(runViewId, {
+      recordProgress({
         stage: "store_results",
         label: "Run failed",
         status: "error",
         detail: message,
         traceTitle: "Run failed",
         traceOutput: message,
+      });
+      setState((current) => {
+        const next = {
+          ...current,
+          searchRuns: current.searchRuns.map((run) =>
+            run.id === pendingRunId ? { ...run, debugTrace: [...persistedTrace] } : run,
+          ),
+        };
+        stateRef.current = next;
+        return next;
       });
       markRunningSearchStepsErrored(runViewId, message);
       toast.error("Search failed", {
@@ -418,6 +529,10 @@ export function useSearchActions({
     event.preventDefault();
     const searchPrompt = prompt.trim();
     if (!selectedCampaign || isSearchViewRunning(activeSearchViewId)) return;
+    if (searchPromptContainsUrl(searchPrompt)) {
+      rejectUrlSearch(activeSearchViewId);
+      return;
+    }
     setPrompt("");
     await runSearch(searchPrompt, undefined, { useComposerSourceOverride: true });
   }

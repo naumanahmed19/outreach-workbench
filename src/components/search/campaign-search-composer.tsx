@@ -46,14 +46,15 @@ export function CampaignSearchComposer({
   const submitTitle = isRunning
     ? "This search is already running"
     : prompt
-      ? "Run this search angle with campaign context"
+      ? "Run this search term with campaign context"
       : "Check latest for this campaign";
-  const submitLabel = isRunning ? "Searching" : prompt ? "Run angle" : "Check latest";
+  const submitLabel = isRunning ? "Searching" : prompt ? "Run search" : "Check latest";
+  const visibleStatus = searchIssue && status.trim() === searchIssue.trim() ? "" : status;
 
   return (
     <form onSubmit={onSubmit} className="flex min-h-full items-start justify-center p-5 pt-12">
       <div className="w-full max-w-[760px]">
-        <div className="mb-3 text-xs leading-5 text-muted-foreground">{status}</div>
+        {visibleStatus ? <div className="mb-3 text-xs leading-5 text-muted-foreground">{visibleStatus}</div> : null}
         {searchIssue || isRunning || searchTrace.length ? (
           <div className="mb-3">
             {searchIssue ? (
@@ -69,7 +70,7 @@ export function CampaignSearchComposer({
           textareaRef={textareaRef}
           value={value}
           onChange={onChange}
-          placeholder='Search angle for this campaign, or paste a thread URL. Example: "founders asking how to hire offshore sales talent"'
+          placeholder="Search term for this campaign"
           textareaClassName="max-h-40 min-h-14"
           leftControls={leftControls}
           rightControls={

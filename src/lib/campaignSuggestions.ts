@@ -1,6 +1,7 @@
-import type { Campaign, CampaignFreshnessWindow, CampaignSuggestion, CampaignType, LocalLeadFilters, OldThreadBehavior, SearchSource } from "../types";
+import type { Campaign, CampaignFreshnessWindow, CampaignSuggestion, CampaignType, FacebookCaptureMode, LocalLeadFilters, OldThreadBehavior, SearchSource } from "../types";
 import { isCampaignType } from "../data/campaignTypes";
 import { normalizeWebsiteUrl } from "./campaignIcons";
+import { normalizeFacebookCaptureMode } from "./facebookCapture";
 import { normalizeLocalLeadFilters } from "./localLeadFilters";
 import { mergeSearchSuggestions, sanitizeSearchSuggestions } from "./searchSuggestions";
 import { legacyCommunitiesFromSourceTargets, normalizeCampaignSourceTargets } from "./sourceTargets";
@@ -11,11 +12,11 @@ const allowedSources: SearchSource[] = [
   "hacker_news",
   "stackoverflow",
   "facebook_groups",
-  "custom_web",
   "google_places",
 ];
 const allowedFreshnessWindows: CampaignFreshnessWindow[] = ["day", "week", "month", "quarter", "year", "all"];
 const allowedOldThreadBehaviors: OldThreadBehavior[] = ["hide", "lower_fit_score", "mark_risk_high", "allow_warn"];
+const allowedFacebookCaptureModes: FacebookCaptureMode[] = ["posts", "posts_and_comments"];
 
 function cleanString(value: unknown) {
   return typeof value === "string" ? value.trim() : undefined;
@@ -46,6 +47,12 @@ function cleanOldThreadBehavior(value: unknown) {
     : undefined;
 }
 
+function cleanFacebookCaptureMode(value: unknown) {
+  return typeof value === "string" && allowedFacebookCaptureModes.includes(value as FacebookCaptureMode)
+    ? normalizeFacebookCaptureMode(value)
+    : undefined;
+}
+
 function cleanCampaignType(value: unknown): CampaignType | undefined {
   return isCampaignType(value) ? value : undefined;
 }
@@ -64,6 +71,8 @@ export function sanitizeCampaignSuggestion(value: unknown): CampaignSuggestion {
     targetAudience: cleanString(input.targetAudience),
     enabledSearchSources: cleanSources(input.enabledSearchSources),
     sourceTargets: normalizeCampaignSourceTargets(input.sourceTargets, cleanStringArray(input.targetCommunities) || []),
+    facebookCaptureMode: cleanFacebookCaptureMode(input.facebookCaptureMode),
+    allowRedditBroadFallback: input.allowRedditBroadFallback === true ? true : undefined,
     localLeadFilters: cleanLocalLeadFilters(input.localLeadFilters),
     freshnessWindow: cleanFreshnessWindow(input.freshnessWindow),
     oldThreadBehavior: cleanOldThreadBehavior(input.oldThreadBehavior),
@@ -93,6 +102,8 @@ export function mergeCampaignSuggestion(campaign: Campaign, suggestion: Campaign
     enabledSearchSources: suggestion.enabledSearchSources?.length
       ? suggestion.enabledSearchSources
       : campaign.enabledSearchSources,
+    facebookCaptureMode: suggestion.facebookCaptureMode || campaign.facebookCaptureMode,
+    allowRedditBroadFallback: suggestion.allowRedditBroadFallback ?? campaign.allowRedditBroadFallback,
     localLeadFilters: suggestion.localLeadFilters ?? campaign.localLeadFilters,
     freshnessWindow: suggestion.freshnessWindow || campaign.freshnessWindow,
     oldThreadBehavior: suggestion.oldThreadBehavior || campaign.oldThreadBehavior,

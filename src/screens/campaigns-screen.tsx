@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, ChevronRight, Loader2, Pencil, Plus, Search, SendHorizontal, Trash2 } from "lucide-react";
+import { Bot, Check, ChevronRight, Loader2, Pencil, Plus, Search, SendHorizontal, Trash2 } from "lucide-react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
@@ -10,16 +10,17 @@ import { CampaignSourceSelect } from "../components/campaign/campaign-source-sel
 import { LocalLeadFilterControls } from "../components/campaign/local-lead-filter-controls";
 import { WorkbenchComposer } from "../components/composer/workbench-composer";
 import { SectionHeader } from "../components/layout/section-header";
+import { SourceIcon } from "../components/opportunities/source-icon";
 import { CampaignTypeMenu } from "../components/search/composer-menus";
 import { SettingsInput, SettingsPanel, SettingsRow, SettingsSelect } from "../components/settings/settings-form";
-import { campaignCreateSteps, campaignFormTabs, campaignFreshnessOptions, oldThreadBehaviorOptions, sourceTargetFieldMeta } from "../data/appOptions";
+import { campaignCreateSteps, campaignFormTabs, campaignFreshnessOptions, facebookCaptureModeOptions, oldThreadBehaviorOptions, sourceTargetFieldMeta } from "../data/appOptions";
 import { campaignTypeDescription, campaignTypeLabel, campaignTypeOptions } from "../data/campaignTypes";
 import { isLocalBusinessOnlyCampaign } from "../lib/localBusinessCampaign";
 import { groupSearchRunsBySavedSearch, searchRunLabel as formatSearchRunLabel } from "../lib/searchRuns";
 import { cn, formatLines, parseLines } from "../lib/utils";
 import { legacyCommunitiesFromSourceTargets, replaceSourceTargets, sourceLabels, sourceTargetDisplayValue, sourceTargetLabels, sourceTargetsForSource, targetsFromLines } from "../lib/sourceTargets";
 import { useWorkbenchStore, useWorkbenchUiField } from "../store/workbenchStore";
-import type { Campaign, CampaignCreateStep, CampaignFormTab, CampaignFreshnessWindow, CampaignType, OldThreadBehavior, SearchRun, SearchSource } from "../types";
+import type { Campaign, CampaignCreateStep, CampaignFormTab, CampaignFreshnessWindow, CampaignType, FacebookCaptureMode, OldThreadBehavior, SearchRun, SearchSource } from "../types";
 
 function campaignSectionLabel(label: string, id: CampaignCreateStep | CampaignFormTab, localBusinessOnly: boolean) {
   if (!localBusinessOnly) return label;
@@ -497,7 +498,7 @@ function CampaignCreatePanel({
                 onChange={onBrief}
                 placeholder={
                   primarySource === "google_places"
-                    ? 'Example: "dental clinics in Amsterdam" or "gyms in Rotterdam with weak websites"'
+                    ? 'Example: "dental clinics in Amsterdam" or "gyms in Rotterdam"'
                     : 'Tell us about your campaign, or paste a URL. Example: "Find UK nurses asking about Band 5 take-home pay"'
                 }
                 disabled={isAssistantRunning}
@@ -592,6 +593,7 @@ function SourceTargetPromptTextarea({
   isAssistantRunning,
   onChange,
   onFindTargets,
+  showMeta = true,
 }: {
   source: SearchSource;
   label: string;
@@ -604,6 +606,7 @@ function SourceTargetPromptTextarea({
   isAssistantRunning: boolean;
   onChange: (value: string) => void;
   onFindTargets?: (extraContext?: string) => void;
+  showMeta?: boolean;
 }) {
   return (
     <div className="grid gap-1.5">
@@ -636,13 +639,15 @@ function SourceTargetPromptTextarea({
           </Button>
         ) : null}
       </div>
-      <div className="flex min-w-0 items-center gap-2 px-1 text-xs text-muted-foreground">
-        <span className="text-xs text-muted-foreground">
-          {targetCount} target{targetCount === 1 ? "" : "s"}
-        </span>
-        <span className="h-1 w-1 rounded-full bg-muted-foreground/35" />
-        <span className="truncate">{hint}</span>
-      </div>
+      {showMeta ? (
+        <div className="flex min-w-0 items-center gap-2 px-1 text-xs text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
+            {targetCount} target{targetCount === 1 ? "" : "s"}
+          </span>
+          <span className="h-1 w-1 rounded-full bg-muted-foreground/35" />
+          <span className="truncate">{hint}</span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -762,6 +767,59 @@ function CampaignBasicsSection({
   );
 }
 
+function sourceTileStatus(source: SearchSource, targetCount: number) {
+  if (source === "google_places") return "Live Places";
+  if (targetCount > 0) return `${targetCount} target${targetCount === 1 ? "" : "s"}`;
+  return "No targets";
+}
+
+function SourceCheckboxTile({
+  source,
+  label,
+  checked,
+  locked,
+  targetCount,
+  onToggle,
+}: {
+  source: SearchSource;
+  label: string;
+  checked: boolean;
+  locked: boolean;
+  targetCount: number;
+  onToggle: (checked: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={checked}
+      disabled={locked}
+      title={locked ? "At least one source must stay enabled" : undefined}
+      className={cn(
+        "flex min-h-12 w-full items-center gap-3 px-3 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
+        checked ? "bg-card text-foreground" : "bg-card text-muted-foreground hover:bg-muted/30",
+        locked && "opacity-80",
+      )}
+      onClick={() => onToggle(!checked)}
+    >
+      <span
+        className={cn(
+          "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border",
+          checked ? "border-emerald-400 bg-emerald-500 text-white" : "border-muted-foreground/30 bg-background",
+        )}
+      >
+        {checked ? <Check className="h-3 w-3" /> : null}
+      </span>
+      <SourceIcon source={source} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{label}</span>
+      </span>
+      <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+        {sourceTileStatus(source, targetCount)}
+      </span>
+    </button>
+  );
+}
+
 function CampaignSearchSection({
   campaign,
   searchSourceOptions,
@@ -780,8 +838,11 @@ function CampaignSearchSection({
   const enabledSources = campaign.enabledSearchSources?.length
     ? campaign.enabledSearchSources
     : searchSourceOptions.map((source) => source.id);
-  const localBusinessOnly = isLocalBusinessOnlyCampaign({ enabledSearchSources: enabledSources });
-  const visibleTargetOptions = localBusinessOnly ? [] : searchSourceOptions;
+  const discussionSourcesEnabled = enabledSources.some((source) => source !== "google_places");
+  const facebookCaptureMode = campaign.facebookCaptureMode || "posts";
+  const facebookCaptureDescription =
+    facebookCaptureModeOptions.find((option) => option.id === facebookCaptureMode)?.description ||
+    facebookCaptureModeOptions[0].description;
   const toggleSource = (source: SearchSource, enabled: boolean) => {
     if (!enabled && enabledSources.length === 1 && enabledSources.includes(source)) return;
     const next = enabled
@@ -801,70 +862,106 @@ function CampaignSearchSection({
   };
 
   return (
-    <SettingsPanel title="Search">
-      {localBusinessOnly ? (
-        <SettingsRow title="Search source" description="This campaign searches live Google Places business listings.">
-          <SettingsInput readOnly value="Local Businesses" />
-        </SettingsRow>
-      ) : (
-        <SettingsRow title="Search sources" description="Enable one or more platforms for this campaign.">
-          <div className="flex w-full flex-wrap justify-start gap-2 sm:w-[420px] sm:justify-end">
-            {searchSourceOptions.map((source) => (
-              <Switch
-                key={source.id}
-                checked={enabledSources.includes(source.id)}
-                onCheckedChange={(checked) => toggleSource(source.id, checked)}
-                label={source.label}
-              />
-            ))}
+    <>
+      <SettingsPanel title="Sources">
+        <div className="px-3 py-3">
+          <div className="grid w-full gap-2">
+            {searchSourceOptions.map((source) => {
+              const checked = enabledSources.includes(source.id);
+              const locked = checked && enabledSources.length === 1;
+              const meta = sourceTargetFieldMeta[source.id];
+              const targets = sourceTargetsForSource(campaign, source.id);
+              return (
+                <div
+                  key={source.id}
+                  className={cn(
+                    "overflow-hidden rounded-md border bg-card transition",
+                    checked ? "border-emerald-300 shadow-sm" : "border-border",
+                  )}
+                >
+                  <SourceCheckboxTile
+                    source={source.id}
+                    label={source.label}
+                    checked={checked}
+                    locked={locked}
+                    targetCount={targets.length}
+                    onToggle={(nextChecked) => toggleSource(source.id, nextChecked)}
+                  />
+                  {checked ? (
+                    <div className="space-y-3 border-t px-3 pb-3 pt-3">
+                      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="text-xs font-semibold uppercase text-muted-foreground">Targets</div>
+                        <div className="text-xs text-muted-foreground">{meta.hint}</div>
+                      </div>
+                      <SourceTargetPromptTextarea
+                        source={source.id}
+                        label={meta.label}
+                        hint={meta.hint}
+                        placeholder={meta.placeholder}
+                        value={sourceTargetDisplayValue(campaign, source.id)}
+                        enabled
+                        targetCount={targets.length}
+                        isFinding={sourceTargetAssistantSource === source.id}
+                        isAssistantRunning={isAssistantRunning}
+                        onChange={(value) => updateSourceTargets(source.id, value)}
+                        onFindTargets={onFindSourceTargets ? (extraContext) => onFindSourceTargets(source.id, extraContext) : undefined}
+                        showMeta={false}
+                      />
+                      {source.id === "facebook_groups" ? (
+                        <div className="grid gap-2 border-t pt-3 sm:grid-cols-[1fr_240px] sm:items-center">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-foreground">Capture mode</div>
+                            <div className="mt-1 text-sm leading-5 text-muted-foreground">{facebookCaptureDescription}</div>
+                          </div>
+                          <SettingsSelect
+                            className="max-w-full"
+                            value={facebookCaptureMode}
+                            onChange={(event) => onPatch({ facebookCaptureMode: event.target.value as FacebookCaptureMode })}
+                          >
+                            {facebookCaptureModeOptions.map((option) => (
+                              <option key={option.id} value={option.id}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </SettingsSelect>
+                        </div>
+                      ) : null}
+                      {source.id === "reddit" ? (
+                        <div className="flex flex-col gap-3 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-foreground">Broad fallback</div>
+                            <div className="mt-1 text-sm leading-5 text-muted-foreground">
+                              Allow broader Reddit search only if saved subreddits return no useful results.
+                            </div>
+                          </div>
+                          <Switch
+                            checked={campaign.allowRedditBroadFallback === true}
+                            onCheckedChange={(checked) => onPatch({ allowRedditBroadFallback: checked })}
+                            label="Allow broad fallback"
+                          />
+                        </div>
+                      ) : null}
+                      {source.id === "google_places" ? (
+                        <div className="grid gap-2 border-t pt-3 sm:grid-cols-[1fr_220px] sm:items-center">
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-foreground">Result handling</div>
+                            <div className="mt-1 text-sm leading-5 text-muted-foreground">
+                              Uses live Google Places results; thread freshness rules are ignored.
+                            </div>
+                          </div>
+                          <SettingsInput readOnly className="max-w-full" value="Live Places results" />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
-        </SettingsRow>
-      )}
-      {localBusinessOnly ? (
-        <SettingsRow
-          title="Places search input"
-          description="Local Businesses uses the campaign/search composer as the Places query. Saved source target fields are hidden for this campaign type."
-        >
-          <SettingsInput readOnly value="Use the composer prompt, for example: dentists in Amsterdam without websites" />
-        </SettingsRow>
-      ) : null}
-      {visibleTargetOptions.map((source) => {
-        const enabled = enabledSources.includes(source.id);
-        const meta = sourceTargetFieldMeta[source.id];
-        const targets = sourceTargetsForSource(campaign, source.id);
-        return (
-          <SettingsRow
-            key={source.id}
-            title={meta.label}
-            description={`${targets.length} target${targets.length === 1 ? "" : "s"}. ${meta.hint}`}
-          >
-            <div className={cn("w-full sm:w-[460px]", !enabled && "opacity-60")}>
-              <SourceTargetPromptTextarea
-                source={source.id}
-                label={meta.label}
-                hint={meta.hint}
-                placeholder={meta.placeholder}
-                value={sourceTargetDisplayValue(campaign, source.id)}
-                enabled={enabled}
-                targetCount={targets.length}
-                isFinding={sourceTargetAssistantSource === source.id}
-                isAssistantRunning={isAssistantRunning}
-                onChange={(value) => updateSourceTargets(source.id, value)}
-                onFindTargets={onFindSourceTargets ? (extraContext) => onFindSourceTargets(source.id, extraContext) : undefined}
-              />
-            </div>
-          </SettingsRow>
-        );
-      })}
-      {localBusinessOnly ? (
-        <SettingsRow
-          title="Places result handling"
-          description="Local Businesses uses live Google Places results. Freshness and old-thread rules do not filter this source."
-        >
-          <SettingsInput readOnly value="Live Places results" />
-        </SettingsRow>
-      ) : (
-        <>
+        </div>
+      </SettingsPanel>
+      {discussionSourcesEnabled ? (
+        <SettingsPanel title="Result handling">
           <SettingsRow
             title="Freshness window"
             description={campaignFreshnessOptions.find((option) => option.id === campaign.freshnessWindow)?.description}
@@ -895,9 +992,9 @@ function CampaignSearchSection({
               ))}
             </SettingsSelect>
           </SettingsRow>
-        </>
-      )}
-    </SettingsPanel>
+        </SettingsPanel>
+      ) : null}
+    </>
   );
 }
 
@@ -927,7 +1024,7 @@ function CampaignFiltersSection({
   return (
     <SettingsPanel title="Filters">
       {localBusinessOnly ? (
-        <SettingsRow title="Lead filters" description="Applied after Google Places details returns website, phone, status, category, and address.">
+        <SettingsRow title="Lead filters" description="Applied after Google Places details returns phone, status, and address. Website presence is filtered in the inbox.">
           <LocalLeadFilterControls
             value={campaign.localLeadFilters}
             onChange={(localLeadFilters) => onPatch({ localLeadFilters })}

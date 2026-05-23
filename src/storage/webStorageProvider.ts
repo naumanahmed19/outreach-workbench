@@ -2,6 +2,7 @@ import type { AppState } from "../types";
 import type { StorageProvider } from "../providers/interfaces";
 import { defaultAppState, defaultSearchSources } from "../data/defaults";
 import { normalizeWebsiteUrl } from "../lib/campaignIcons";
+import { normalizeFacebookCaptureMode } from "../lib/facebookCapture";
 import { legacyCommunitiesFromSourceTargets, normalizeCampaignSourceTargets } from "../lib/sourceTargets";
 
 const STORAGE_KEY = "outreach-workbench-state";
@@ -34,6 +35,8 @@ function mergeState(value: Partial<AppState>): AppState {
           ? legacySearchSources
           : defaultSearchSources,
       sourceTargets,
+      facebookCaptureMode: normalizeFacebookCaptureMode((campaign as { facebookCaptureMode?: unknown }).facebookCaptureMode),
+      allowRedditBroadFallback: (campaign as { allowRedditBroadFallback?: unknown }).allowRedditBroadFallback === true,
       freshnessWindow: campaign.freshnessWindow || "quarter",
       oldThreadBehavior: campaign.oldThreadBehavior || "lower_fit_score",
       excludedThreadPatterns: campaign.excludedThreadPatterns || [],

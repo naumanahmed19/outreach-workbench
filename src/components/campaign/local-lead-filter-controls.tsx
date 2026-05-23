@@ -2,10 +2,8 @@ import type { LocalLeadFilters } from "../../types";
 import { Switch } from "../ui/switch";
 
 const filterOptions: Array<{ key: keyof LocalLeadFilters; label: string }> = [
-  { key: "preferNoWebsite", label: "Prefer no website" },
   { key: "requirePhone", label: "Require phone" },
   { key: "excludeClosed", label: "Exclude closed" },
-  { key: "requireCategoryMatch", label: "Category must match" },
   { key: "requireLocationMatch", label: "Location must match" },
 ];
 

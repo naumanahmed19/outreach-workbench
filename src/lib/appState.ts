@@ -7,9 +7,10 @@ import {
   searchSortOptions,
 } from "../data/appOptions";
 import { defaultCampaignType, isCampaignType } from "../data/campaignTypes";
+import { normalizeFacebookCaptureMode, normalizeOpportunityContentKind } from "./facebookCapture";
 import { normalizeLocalLeadFilters } from "./localLeadFilters";
 import { sanitizeSearchSuggestions } from "./searchSuggestions";
-import type { AppSettings, AppState, ProviderKind, SearchDateRange, SearchProviderKind, SearchSort } from "../types";
+import type { AppSettings, AppState, ProviderKind, SearchDateRange, SearchProviderKind, SearchSort, SearchTraceItem } from "../types";
 
 export function defaultModelForProvider(provider: ProviderKind) {
   if (provider === "codex") return fallbackCodexModelOptions[0];
@@ -32,6 +33,24 @@ function isSearchDateRange(value: unknown): value is SearchDateRange {
 
 function isSearchSort(value: unknown): value is SearchSort {
   return typeof value === "string" && searchSortOptions.some((option) => option.id === value);
+}
+
+function sanitizeDebugTrace(value: unknown): SearchTraceItem[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item))
+    .map((item) => ({
+      id: typeof item.id === "string" ? item.id : "trace_imported",
+      stage: item.stage as SearchTraceItem["stage"],
+      label: typeof item.label === "string" ? item.label : "Log",
+      status: item.status as SearchTraceItem["status"],
+      detail: typeof item.detail === "string" ? item.detail : "",
+      title: typeof item.title === "string" ? item.title : "Pipeline event",
+      elapsedMs: typeof item.elapsedMs === "number" ? item.elapsedMs : 0,
+      input: item.input,
+      output: item.output,
+      meta: item.meta,
+    }));
 }
 
 export function sanitizeSettings(settings: AppSettings, codexModels = fallbackCodexModelOptions): AppSettings {
@@ -83,8 +102,18 @@ export function sanitizeAppState(state: AppState, codexModels = fallbackCodexMod
     campaigns: state.campaigns.map((campaign) => ({
       ...campaign,
       type: isCampaignType(campaign.type) ? campaign.type : defaultCampaignType,
+      facebookCaptureMode: normalizeFacebookCaptureMode((campaign as { facebookCaptureMode?: unknown }).facebookCaptureMode),
+      allowRedditBroadFallback: (campaign as { allowRedditBroadFallback?: unknown }).allowRedditBroadFallback === true,
       localLeadFilters: normalizeLocalLeadFilters(campaign.localLeadFilters),
       searchSuggestions: sanitizeSearchSuggestions(campaign.searchSuggestions || []),
+    })),
+    opportunities: state.opportunities.map((opportunity) => ({
+      ...opportunity,
+      contentKind: normalizeOpportunityContentKind((opportunity as { contentKind?: unknown }).contentKind),
+    })),
+    threadSnapshots: state.threadSnapshots.map((snapshot) => ({
+      ...snapshot,
+      contentKind: normalizeOpportunityContentKind((snapshot as { contentKind?: unknown }).contentKind),
     })),
     localLeadProfiles: (state.localLeadProfiles || []).filter((profile) =>
       state.opportunities.some((opportunity) => opportunity.id === profile.opportunityId),
@@ -95,6 +124,7 @@ export function sanitizeAppState(state: AppState, codexModels = fallbackCodexMod
       return {
         ...run,
         savedSearchId: run.savedSearchId || savedSearchIdsByLegacyKey.get(legacyKey) || run.id,
+        debugTrace: sanitizeDebugTrace((run as { debugTrace?: unknown }).debugTrace),
       };
     }),
     llmRuns: state.llmRuns.filter(

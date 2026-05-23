@@ -17,6 +17,7 @@ import {
   searchSortOptions,
   settingsSections,
 } from "../data/appOptions";
+import packageJson from "../../package.json";
 import { providerLabel } from "../lib/providerLabels";
 import type {
   AppSettings,
@@ -26,6 +27,8 @@ import type {
   SearchSort,
   SettingsSectionKey,
 } from "../types";
+
+const appVersion = packageJson.version;
 
 export function SettingsScreen({
   settings,
@@ -272,6 +275,38 @@ export function SettingsScreen({
                 <Button onClick={onImport} disabled={!importText.trim()}>
                   Import
                 </Button>
+              </SettingsRow>
+            </SettingsPanel>
+          ) : null}
+
+          {activeSection === "about" ? (
+            <SettingsPanel title="About Outreach Workbench">
+              <SettingsRow title="App" description="Find reply-ready conversations.">
+                <div className="w-full max-w-[420px] text-sm font-medium">Outreach Workbench</div>
+              </SettingsRow>
+              <SettingsRow title="Version" description="Current installed app version.">
+                <div className="w-full max-w-[420px] text-sm text-muted-foreground">{appVersion}</div>
+              </SettingsRow>
+              <SettingsRow
+                title="Purpose"
+                description="Discover relevant discussion threads and local leads, rank fit, and prepare manual outreach replies."
+              >
+                <div className="w-full max-w-[420px] text-sm text-muted-foreground">Opportunity discovery workspace</div>
+              </SettingsRow>
+              <SettingsRow
+                title="Local-first"
+                description="Workspace data is stored on this computer unless you export it or send a request through a configured provider."
+              >
+                <div className="w-full max-w-[420px] text-sm text-muted-foreground">Desktop workspace</div>
+              </SettingsRow>
+              <SettingsRow
+                title="Posting model"
+                description="The app can draft and check replies, but final posting stays manual."
+              >
+                <div className="w-full max-w-[420px] text-sm text-muted-foreground">Manual final submit</div>
+              </SettingsRow>
+              <SettingsRow title="Active AI provider" description="Used for campaign setup, analysis, and draft generation.">
+                <div className="w-full max-w-[420px] text-sm text-muted-foreground">{providerLabel(settings.provider)}</div>
               </SettingsRow>
             </SettingsPanel>
           ) : null}

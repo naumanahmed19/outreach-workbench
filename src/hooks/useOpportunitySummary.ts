@@ -62,6 +62,7 @@ export function useOpportunitySummaryRefresh({ activeLLM }: { activeLLM: LLMProv
       url: selectedOpportunity.url,
       source: selectedOpportunity.source,
       community: selectedOpportunity.community,
+      contentKind: selectedOpportunity.contentKind,
       authorOptional: selectedOpportunity.authorOptional,
       ageLabel: selectedOpportunity.ageLabel,
       activityLabel: selectedOpportunity.activityLabel,

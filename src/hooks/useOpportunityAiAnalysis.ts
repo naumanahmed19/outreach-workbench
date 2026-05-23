@@ -87,6 +87,7 @@ export function useOpportunityAiAnalysis({ activeLLM }: { activeLLM: LLMProvider
       url: opportunity.url,
       source: opportunity.source,
       community: opportunity.community,
+      contentKind: opportunity.contentKind,
       authorOptional: opportunity.authorOptional,
       ageLabel: opportunity.ageLabel,
       activityLabel: opportunity.activityLabel,

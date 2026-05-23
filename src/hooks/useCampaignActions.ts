@@ -109,23 +109,29 @@ export function useCampaignActions({
 
   function openCampaignAssistantTask() {
     if (!campaignAssistantTask) return;
+    const task = campaignAssistantTask;
+    const shouldDismissTask = task.status !== "running";
+
     setSelectedOpportunityId(undefined);
     setSelectedSearchRunId(undefined);
     selectedSearchRunIdRef.current = undefined;
     setSearchSourceOverride(undefined);
 
-    if (campaignAssistantTask.kind === "new_campaign") {
+    if (task.kind === "new_campaign") {
       if (view !== "campaigns") setLastAppView(view);
       setIsCreatingCampaign(true);
       setIsEditingCampaign(false);
-      setNewCampaignStep(campaignAssistantTask.status === "running" ? "brief" : "basics");
+      setNewCampaignStep(task.status === "running" ? "brief" : "basics");
       setActiveCampaignSection("overview");
       setView("campaigns");
+      if (shouldDismissTask) setCampaignAssistantTask(undefined);
       return;
     }
 
-    if (campaignAssistantTask.campaignId) {
-      startEditCampaign(campaignAssistantTask.campaignId);
+    if (task.campaignId) {
+      startEditCampaign(task.campaignId);
+      setActiveCampaignSection(task.kind === "source_targets" ? "search" : "overview");
+      if (shouldDismissTask) setCampaignAssistantTask(undefined);
     }
   }
 

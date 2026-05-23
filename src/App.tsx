@@ -55,6 +55,7 @@ export default function App() {
   const selectedSearchRunIdRef = useRef<string>();
   const [resultRiskFilter] = useWorkbenchUiField("resultRiskFilter");
   const [resultStatusFilter] = useWorkbenchUiField("resultStatusFilter");
+  const [resultWebsiteFilter] = useWorkbenchUiField("resultWebsiteFilter");
   const [hideWeakResults] = useWorkbenchUiField("hideWeakResults");
   const [resultSort] = useWorkbenchUiField("resultSort");
   const [providerTestStatus] = useWorkbenchUiField("providerTestStatus");
@@ -230,6 +231,7 @@ export default function App() {
     resultSourceFilter,
     resultRiskFilter,
     resultStatusFilter,
+    resultWebsiteFilter,
     hideWeakResults,
     resultSort,
     selectedOpportunityId,

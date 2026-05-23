@@ -357,7 +357,7 @@ export class ApiSearchProvider implements SearchProvider {
       debugLog("Manual/custom sources skipped by API provider", {
         facebookGroups: sources.has("facebook_groups"),
         customWeb: sources.has("custom_web"),
-        reason: "Use Codex/agent search or paste public thread URLs for these source targets.",
+        reason: "Use Codex/agent search or add source targets in campaign settings.",
       });
     }
 
@@ -469,10 +469,12 @@ export class ApiSearchProvider implements SearchProvider {
     const subreddits = Array.from(
       new Set([...querySubreddits(query), ...inferredSubreddits(query, campaign), ...campaignSubreddits(campaign)]),
     );
+    const allowBroadFallback = !subreddits.length || campaign?.allowRedditBroadFallback === true;
     const redditDebug: {
       apiQuery: string;
       queryVariants: string[];
       subreddits: string[];
+      allowBroadFallback: boolean;
       attemptedUrls: string[];
       fetches: Array<{ url: string; count: number }>;
       cacheHits: Array<{ url: string; count: number }>;
@@ -481,6 +483,7 @@ export class ApiSearchProvider implements SearchProvider {
       apiQuery,
       queryVariants,
       subreddits,
+      allowBroadFallback,
       attemptedUrls: [],
       fetches: [],
       cacheHits: [],
@@ -524,7 +527,7 @@ export class ApiSearchProvider implements SearchProvider {
       apiQuery,
       queryVariants,
       subreddits,
-      willUseBroadSearchIfRestrictedEmpty: true,
+      willUseBroadSearchIfRestrictedEmpty: allowBroadFallback,
     });
     const latestUrls = this.settings.searchSort === "latest" || this.settings.searchDateRange === "day"
       ? redditLatestUrlsForSettings(subreddits, this.settings)
@@ -532,9 +535,11 @@ export class ApiSearchProvider implements SearchProvider {
     const restrictedUrls = queryVariants
       .flatMap((variant) => redditSearchUrlsForSettings(variant, subreddits, this.settings, campaign))
       .slice(0, 10);
-    const broadUrls = queryVariants
-      .flatMap((variant) => redditSearchUrlsForSettings(variant, [], this.settings, campaign))
-      .slice(0, 4);
+    const broadUrls = allowBroadFallback
+      ? queryVariants
+        .flatMap((variant) => redditSearchUrlsForSettings(variant, [], this.settings, campaign))
+        .slice(0, 4)
+      : [];
     const firstPassUrls = uniqueValues([
       ...(restrictedUrls.length ? restrictedUrls : broadUrls),
     ]).slice(0, 10);
@@ -553,7 +558,9 @@ export class ApiSearchProvider implements SearchProvider {
     ]).slice(0, 8);
     const results = restrictedResults.length
       ? restrictedResults
-      : await fetchRedditUrls(fallbackUrls);
+      : fallbackUrls.length
+        ? await fetchRedditUrls(fallbackUrls)
+        : [];
 
     const normalized = results
       .map((child) => child.data)

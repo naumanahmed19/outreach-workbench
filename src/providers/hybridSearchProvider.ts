@@ -1,4 +1,4 @@
-import type { AppSettings, Campaign, SearchResult } from "../types";
+import type { AppSettings, Campaign, SearchResult, SearchSource } from "../types";
 import { debugLog, debugWarn } from "../lib/debug";
 import { searchResultDedupeKey } from "../lib/searchResultKeys";
 import { enabledSources } from "../lib/searchSourceContext";
@@ -6,7 +6,7 @@ import type { SearchProvider } from "./interfaces";
 import { CodexWebSearchProvider } from "./codexWebSearchProvider";
 import { ApiSearchProvider } from "./realSearchProvider";
 
-const apiOnlySources = new Set(["reddit", "hacker_news", "stackoverflow", "google_places"]);
+const apiOnlySources = new Set<SearchSource>(["reddit", "hacker_news", "stackoverflow", "google_places"]);
 
 export class HybridSearchProvider implements SearchProvider {
   id = "agent-search";
@@ -48,10 +48,9 @@ export class HybridSearchProvider implements SearchProvider {
     }
   }
 
-  private shouldTryAgentSearch(apiResultCount: number, targetResultCount: number, campaign?: Campaign) {
+  private agentOnlySources(campaign?: Campaign) {
     const sources = enabledSources(campaign);
-    const hasAgentOnlySource = sources.some((source) => !apiOnlySources.has(source));
-    return apiResultCount < targetResultCount || hasAgentOnlySource;
+    return sources.filter((source) => !apiOnlySources.has(source));
   }
 
   async search(query: string, campaign?: Campaign): Promise<SearchResult[]> {
@@ -84,9 +83,8 @@ export class HybridSearchProvider implements SearchProvider {
       });
     }
 
-    const apiResultCount = results.length;
-    const needsAgentSearch = this.shouldTryAgentSearch(apiResultCount, targetResultCount, campaign);
-    const manualOnlySources = sources.filter((source) => !apiOnlySources.has(source));
+    const manualOnlySources = this.agentOnlySources(campaign);
+    const needsAgentSearch = manualOnlySources.length > 0;
     let agentSnapshot: unknown;
 
     if (needsAgentSearch) {
@@ -112,7 +110,7 @@ export class HybridSearchProvider implements SearchProvider {
       attempts.push({
         provider: this.agentSearch.id,
         resultCount: 0,
-        skipped: "API search returned enough results.",
+        skipped: "Enabled sources are covered by API search; skipped Codex web supplement.",
       });
     }
 

@@ -1,5 +1,5 @@
 import { FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Clipboard, ExternalLink, Link2Off, Loader2, MessageSquareText, RefreshCcw, SkipForward } from "lucide-react";
+import { Archive, Bug, Clipboard, ExternalLink, Link2Off, Loader2, MessageSquareText, RefreshCcw, SkipForward } from "lucide-react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { createTooltipHandle, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
@@ -13,6 +13,7 @@ import {
   statusDotClass,
 } from "../components/opportunities/opportunity-badges";
 import { OpportunityAnalysisActivityIndicator } from "../components/opportunities/opportunity-analysis-activity";
+import { OpportunityContentKindIcon } from "../components/opportunities/opportunity-content-kind-icon";
 import { OpportunityMetricCard } from "../components/opportunities/opportunity-metric-card";
 import { SourceIcon } from "../components/opportunities/source-icon";
 import { ThreadDetail } from "../components/opportunities/thread-detail";
@@ -20,6 +21,7 @@ import { BreadcrumbHeader } from "../components/layout/breadcrumb-header";
 import { CampaignSearchComposer } from "../components/search/campaign-search-composer";
 import { ComposerSearchOptionsMenu, ComposerSourceMenu } from "../components/search/composer-menus";
 import { ResultsFilterMenu, ResultsSortMenu } from "../components/search/results-menus";
+import { SearchRunDebugDialog } from "../components/search/search-run-debug-dialog";
 import { SearchOverviewPanel } from "../components/search/search-overview-panel";
 import { statusLabel } from "../lib/statusLabel";
 import { cn } from "../lib/utils";
@@ -166,6 +168,7 @@ export function InboxWorkspace({
   const [sourceFilter, onSourceFilter] = useWorkbenchUiField("resultSourceFilter");
   const [riskFilter, onRiskFilter] = useWorkbenchUiField("resultRiskFilter");
   const [statusFilter, onStatusFilter] = useWorkbenchUiField("resultStatusFilter");
+  const [websiteFilter, onWebsiteFilter] = useWorkbenchUiField("resultWebsiteFilter");
   const [hideWeakResults, onHideWeakResults] = useWorkbenchUiField("hideWeakResults");
   const [resultSort, onResultSort] = useWorkbenchUiField("resultSort");
   const [prompt, setPrompt] = useWorkbenchUiField("prompt");
@@ -175,6 +178,7 @@ export function InboxWorkspace({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const inboxGridRef = useRef<HTMLDivElement>(null);
   const [rightPaneWidth, setRightPaneWidth] = useState(640);
+  const [debugRun, setDebugRun] = useState<SearchRun>();
   const countsTooltipHandle = useMemo(() => createTooltipHandle(), []);
   const countsTooltipTriggerId = "opportunity-counts-tooltip-trigger";
   const breadcrumbItems =
@@ -305,7 +309,19 @@ export function InboxWorkspace({
         action={
           <div className="flex items-center gap-2">
             <OpportunityAnalysisActivityIndicator opportunities={analysisOpportunities || opportunities} />
-            {campaign?.enabled ? <Badge tone="success">Active</Badge> : <Badge tone="warning">Disabled</Badge>}
+            {latestRun?.debugTrace?.length ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="outline"
+                title="Open search debug log"
+                aria-label="Open search debug log"
+                onClick={() => setDebugRun(latestRun)}
+              >
+                <Bug className="h-4 w-4" />
+              </Button>
+            ) : null}
+            {campaign && !campaign.enabled ? <Badge tone="warning">Disabled</Badge> : null}
           </div>
         }
         sidebarCollapsed={sidebarCollapsed}
@@ -332,10 +348,13 @@ export function InboxWorkspace({
                     sourceFilter={sourceFilter}
                     riskFilter={riskFilter}
                     statusFilter={statusFilter}
+                    websiteFilter={websiteFilter}
+                    showWebsiteFilter={sourceOptions.includes("Local Businesses") || websiteFilter !== "all"}
                     hideWeakResults={hideWeakResults}
                     onSourceFilter={onSourceFilter}
                     onRiskFilter={onRiskFilter}
                     onStatusFilter={onStatusFilter}
+                    onWebsiteFilter={onWebsiteFilter}
                     onHideWeakResults={onHideWeakResults}
                   />
                   <span
@@ -396,7 +415,7 @@ export function InboxWorkspace({
                   <div className="max-w-sm">
                     <div className="text-sm font-medium">No opportunities in this view</div>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                      Run the campaign, paste a thread URL, or adjust filters to show saved discussions.
+                      Run the campaign or adjust filters to show saved discussions.
                     </p>
                   </div>
                 </div>
@@ -421,6 +440,7 @@ export function InboxWorkspace({
                       <span className="min-w-0">
                         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                           <SourceIcon source={opportunity.source} />
+                          <OpportunityContentKindIcon contentKind={opportunity.contentKind} />
                           <span className="min-w-0 truncate font-medium">{opportunity.title}</span>
                           <OpportunityAnalysisBadge opportunity={opportunity} />
                           <RiskDotMetric label={opportunity.riskLabel} />
@@ -566,6 +586,7 @@ export function InboxWorkspace({
           </>
         ) : null}
       </div>
+      <SearchRunDebugDialog run={debugRun} open={Boolean(debugRun)} onOpenChange={(open) => !open && setDebugRun(undefined)} />
     </div>
   );
 }

@@ -38,6 +38,26 @@ function stripAnsi(text: string) {
   return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
 }
 
+async function readPartialFacebookCapture(partialOutputPath: string, reason: string) {
+  try {
+    const raw = await readFile(partialOutputPath, "utf8");
+    const parsed = JSON.parse(raw || "{}") as Record<string, unknown>;
+    const results = Array.isArray(parsed.results) ? parsed.results : [];
+    if (!results.length) return undefined;
+    const debug = parsed.debug && typeof parsed.debug === "object" ? parsed.debug as Record<string, unknown> : {};
+    return {
+      ...parsed,
+      debug: {
+        ...debug,
+        partial: true,
+        partialReason: reason,
+      },
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 function parseOpenCodeModels(text: string) {
   const models = new Set<string>();
   for (const line of stripAnsi(text).split(/\r?\n/)) {
@@ -223,20 +243,48 @@ function runCodexPrompt({
 function runFacebookCapture(input: Record<string, unknown>) {
   return new Promise<Record<string, unknown>>((resolve, reject) => {
     const scriptPath = join(process.cwd(), "scripts", "facebook-groups-capture.mjs");
+    const partialOutputPath = join(
+      tmpdir(),
+      `outreach-facebook-capture-partial-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
+    );
+    const captureInput = { ...input, partialOutputPath };
     const child = spawn(nodeExecutable(), [scriptPath], {
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let stdout = "";
     let stderr = "";
+    let timedOut = false;
+    let settled = false;
     const timeoutMs = Math.max(
-      typeof input.timeoutMs === "number" ? input.timeoutMs : 600000,
+      typeof captureInput.timeoutMs === "number" ? captureInput.timeoutMs : 600000,
       600000,
     );
     const timeout = setTimeout(() => {
+      timedOut = true;
       child.kill();
-      reject(new Error(`Facebook capture timed out after ${timeoutMs} ms`));
     }, timeoutMs);
+
+    const finish = async (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      try {
+        fn();
+      } finally {
+        void rm(partialOutputPath, { force: true });
+      }
+    };
+
+    const failOrResolvePartial = async (message: string) => {
+      const partial = await readPartialFacebookCapture(partialOutputPath, message);
+      await finish(() => {
+        if (partial) {
+          resolve(partial);
+        } else {
+          reject(new Error(message));
+        }
+      });
+    };
 
     child.stdout.on("data", (chunk) => {
       stdout += chunk.toString();
@@ -246,22 +294,26 @@ function runFacebookCapture(input: Record<string, unknown>) {
     });
     child.on("error", (error) => {
       clearTimeout(timeout);
-      reject(error);
+      void failOrResolvePartial(error.message);
     });
     child.on("close", (code) => {
       clearTimeout(timeout);
+      const failureMessage = timedOut
+        ? `Facebook capture timed out after ${timeoutMs} ms`
+        : stripAnsi(stderr || stdout).trim() || `Facebook capture exited with ${code}`;
       if (code !== 0) {
-        reject(new Error(stripAnsi(stderr || stdout).trim() || `Facebook capture exited with ${code}`));
+        void failOrResolvePartial(failureMessage);
         return;
       }
       try {
-        resolve(JSON.parse(stdout || "{}") as Record<string, unknown>);
+        const parsed = JSON.parse(stdout || "{}") as Record<string, unknown>;
+        void finish(() => resolve(parsed));
       } catch (error) {
-        reject(error);
+        void failOrResolvePartial(error instanceof Error ? error.message : String(error));
       }
     });
 
-    child.stdin.end(JSON.stringify(input));
+    child.stdin.end(JSON.stringify(captureInput));
   });
 }
 

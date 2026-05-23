@@ -43,12 +43,32 @@ function StackOverflowLogoIcon({ className }: { className?: string }) {
   );
 }
 
+function FacebookLogoIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <circle cx="12" cy="12" r="11" fill="currentColor" />
+      <path
+        fill="#fff"
+        d="M13.7 19v-6h2l.4-2.5h-2.4V8.9c0-.7.3-1.2 1.3-1.2h1.2V5.5c-.6-.1-1.2-.1-1.8-.1-2.4 0-4 1.5-4 4.1v1H8.3V13h2.1v6h3.3Z"
+      />
+    </svg>
+  );
+}
+
 function sourceIconMeta(source?: string) {
   const normalized = (source || "").toLowerCase();
   if (normalized.includes("reddit")) {
     return {
       icon: RedditLogoIcon,
       className: "bg-transparent text-[#ff4500] ring-transparent",
+      iconClassName: "h-5 w-5",
+      compactIconClassName: "h-4 w-4",
+    };
+  }
+  if (normalized.includes("facebook") || normalized.includes("fb_") || normalized.includes("fb ")) {
+    return {
+      icon: FacebookLogoIcon,
+      className: "bg-transparent text-[#1877f2] ring-transparent",
       iconClassName: "h-5 w-5",
       compactIconClassName: "h-4 w-4",
     };

@@ -1,6 +1,7 @@
 import type { AppSettings, Campaign, SearchResult, SearchSource } from "../types";
 import { debugLog } from "../lib/debug";
-import { normalizeDiscussionUrl } from "../lib/discussionUrls";
+import { normalizeFacebookCaptureMode } from "../lib/facebookCapture";
+import { searchResultDedupeKey } from "../lib/searchResultKeys";
 import type { SearchProvider } from "./interfaces";
 import { FacebookGroupsPlaywrightProvider } from "./facebookGroupsPlaywrightProvider";
 
@@ -38,18 +39,18 @@ export class FacebookAwareSearchProvider implements SearchProvider {
     return this.debugSnapshot;
   }
 
-  private facebookCacheKey(campaign: Campaign) {
+  private facebookCacheKey(campaign: Campaign, query: string) {
     const targets = campaign.sourceTargets
       .filter((target) => target.enabled !== false && target.source === "facebook_groups")
       .map((target) => `${target.id}:${target.label}:${target.url || ""}`)
       .sort()
       .join("|");
-    return `${campaign.id}:${targets}`;
+    return `${campaign.id}:${normalizeFacebookCaptureMode(campaign.facebookCaptureMode)}:${query.trim().toLowerCase()}:${targets}`;
   }
 
   private captureFacebook(query: string, campaign?: Campaign) {
     if (!campaign?.enabledSearchSources?.includes("facebook_groups")) return Promise.resolve([]);
-    const key = this.facebookCacheKey(campaign);
+    const key = this.facebookCacheKey(campaign, query);
     const cached = this.facebookCaptureCache.get(key);
     if (cached) return cached;
     const promise = this.facebookSearch.search(query, campaign);
@@ -82,7 +83,7 @@ export class FacebookAwareSearchProvider implements SearchProvider {
   normalizeResults(results: SearchResult[]): SearchResult[] {
     const seen = new Set<string>();
     return results.filter((result) => {
-      const key = normalizeDiscussionUrl(result.url || result.title);
+      const key = searchResultDedupeKey(result);
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;

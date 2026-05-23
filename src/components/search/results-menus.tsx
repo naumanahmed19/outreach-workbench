@@ -4,7 +4,7 @@ import { ArrowUpDown, Check, ChevronDown, SlidersHorizontal } from "lucide-react
 import { createTooltipHandle, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { riskLabelDescription } from "../opportunities/opportunity-badges";
 import { cn } from "../../lib/utils";
-import type { ResultRiskFilter, ResultSort, ResultStatusFilter } from "../../types";
+import type { ResultRiskFilter, ResultSort, ResultStatusFilter, ResultWebsiteFilter } from "../../types";
 
 function resultRiskFilterLabel(value: ResultRiskFilter) {
   if (value === "all") return "All risk";
@@ -17,6 +17,12 @@ function resultStatusFilterLabel(value: ResultStatusFilter) {
     .split("_")
     .map((part) => `${part[0]?.toUpperCase() || ""}${part.slice(1)}`)
     .join(" ");
+}
+
+function resultWebsiteFilterLabel(value: ResultWebsiteFilter) {
+  if (value === "with_website") return "With website";
+  if (value === "no_website") return "No website";
+  return "All websites";
 }
 
 function resultSortLabel(value: ResultSort) {
@@ -33,17 +39,22 @@ function resultFilterSummary({
   sourceFilter,
   riskFilter,
   statusFilter,
+  websiteFilter,
+  showWebsiteFilter,
   hideWeakResults,
 }: {
   sourceFilter: string;
   riskFilter: ResultRiskFilter;
   statusFilter: ResultStatusFilter;
+  websiteFilter: ResultWebsiteFilter;
+  showWebsiteFilter: boolean;
   hideWeakResults: boolean;
 }) {
   const count = [
     sourceFilter !== "all",
     riskFilter !== "all",
     statusFilter !== "all",
+    showWebsiteFilter && websiteFilter !== "all",
     hideWeakResults,
   ].filter(Boolean).length;
   return count ? `${count} filter${count === 1 ? "" : "s"}` : "All filters";
@@ -54,24 +65,31 @@ export function ResultsFilterMenu({
   sourceFilter,
   riskFilter,
   statusFilter,
+  websiteFilter,
+  showWebsiteFilter,
   hideWeakResults,
   onSourceFilter,
   onRiskFilter,
   onStatusFilter,
+  onWebsiteFilter,
   onHideWeakResults,
 }: {
   sourceOptions: string[];
   sourceFilter: string;
   riskFilter: ResultRiskFilter;
   statusFilter: ResultStatusFilter;
+  websiteFilter: ResultWebsiteFilter;
+  showWebsiteFilter: boolean;
   hideWeakResults: boolean;
   onSourceFilter: (value: string) => void;
   onRiskFilter: (value: ResultRiskFilter) => void;
   onStatusFilter: (value: ResultStatusFilter) => void;
+  onWebsiteFilter: (value: ResultWebsiteFilter) => void;
   onHideWeakResults: (value: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const riskOptions: ResultRiskFilter[] = ["all", "low", "medium", "high"];
+  const websiteOptions: ResultWebsiteFilter[] = ["all", "with_website", "no_website"];
   const statusOptions: ResultStatusFilter[] = [
     "all",
     "new",
@@ -93,7 +111,7 @@ export function ResultsFilterMenu({
         className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-card px-2 text-xs shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-        <span>{resultFilterSummary({ sourceFilter, riskFilter, statusFilter, hideWeakResults })}</span>
+        <span>{resultFilterSummary({ sourceFilter, riskFilter, statusFilter, websiteFilter, showWebsiteFilter, hideWeakResults })}</span>
         <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       </BasePopover.Trigger>
       <BasePopover.Portal>
@@ -121,6 +139,30 @@ export function ResultsFilterMenu({
                   ))}
                 </div>
               </div>
+
+              {showWebsiteFilter ? (
+                <div className="border-t pt-3">
+                  <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-normal text-muted-foreground">
+                    Website
+                  </div>
+                  <div className="grid gap-1">
+                    {websiteOptions.map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => onWebsiteFilter(option)}
+                        className={cn(
+                          "flex h-8 items-center justify-between rounded-sm px-2 text-left text-xs transition hover:bg-muted",
+                          websiteFilter === option && "bg-muted text-foreground",
+                        )}
+                      >
+                        <span>{resultWebsiteFilterLabel(option)}</span>
+                        {websiteFilter === option ? <Check className="h-3.5 w-3.5" /> : null}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               <div className="border-t pt-3">
                 <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-normal text-muted-foreground">

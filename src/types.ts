@@ -51,6 +51,8 @@ export type SearchSource =
   | "google_places";
 export type SearchDateRange = "day" | "week" | "month" | "year" | "all";
 export type CampaignFreshnessWindow = "day" | "week" | "month" | "quarter" | "year" | "all";
+export type FacebookCaptureMode = "posts" | "posts_and_comments";
+export type OpportunityContentKind = "post" | "comment";
 export type OldThreadBehavior = "hide" | "lower_fit_score" | "mark_risk_high" | "allow_warn";
 export type SearchSort = "relevance" | "latest" | "activity";
 export type CampaignIconSource = "upload" | "favicon";
@@ -62,10 +64,11 @@ export type CampaignType =
   | "brand_monitoring"
   | "market_research";
 export type ViewKey = "search" | "campaigns" | "drafts" | "settings";
-export type SettingsSectionKey = "general" | "providers" | "search" | "appearance" | "rules" | "history" | "data";
+export type SettingsSectionKey = "general" | "providers" | "search" | "appearance" | "rules" | "history" | "data" | "about";
 export type ResultSort = "best_fit" | "newest" | "lowest_risk" | "most_active";
 export type ResultRiskFilter = "all" | Opportunity["riskLabel"];
 export type ResultStatusFilter = "all" | OpportunityStatus;
+export type ResultWebsiteFilter = "all" | "with_website" | "no_website";
 export type DraftMode = "helpful" | "softer" | "no_link" | "short" | "expert";
 export type CampaignFormTab = "overview" | "search" | "filters" | "reply" | "danger";
 export type CampaignCreateStep = "brief" | "basics" | "search" | "filters" | "reply";
@@ -144,6 +147,8 @@ export interface Campaign {
   targetAudience: string;
   enabledSearchSources: SearchSource[];
   sourceTargets: CampaignSourceTarget[];
+  facebookCaptureMode: FacebookCaptureMode;
+  allowRedditBroadFallback: boolean;
   localLeadFilters: LocalLeadFilters;
   freshnessWindow: CampaignFreshnessWindow;
   oldThreadBehavior: OldThreadBehavior;
@@ -180,6 +185,8 @@ export interface CampaignSuggestion {
   targetAudience?: string;
   enabledSearchSources?: SearchSource[];
   sourceTargets?: CampaignSourceTarget[];
+  facebookCaptureMode?: FacebookCaptureMode;
+  allowRedditBroadFallback?: boolean;
   localLeadFilters?: LocalLeadFilters;
   freshnessWindow?: CampaignFreshnessWindow;
   oldThreadBehavior?: OldThreadBehavior;
@@ -227,6 +234,7 @@ export interface SearchRun {
   campaignId: string;
   searchSources?: SearchSource[];
   matchedOpportunityKeys?: string[];
+  debugTrace?: SearchTraceItem[];
   originalPrompt: string;
   enhancedPrompt: string;
   generatedQueries: string[];
@@ -242,6 +250,7 @@ export interface Opportunity {
   url: string;
   source: string;
   community: string;
+  contentKind?: OpportunityContentKind;
   authorOptional?: string;
   ageLabel: string;
   activityLabel: string;
@@ -351,6 +360,7 @@ export interface ThreadSnapshot {
   url: string;
   source: string;
   community: string;
+  contentKind?: OpportunityContentKind;
   content: string;
   capturedAt: string;
 }
@@ -434,6 +444,7 @@ export interface SearchResult {
   url: string;
   source: string;
   community: string;
+  contentKind?: OpportunityContentKind;
   authorOptional?: string;
   ageLabel: string;
   activityLabel: string;

@@ -1,6 +1,7 @@
 import type { AppSettings, Campaign, CampaignSourceTarget, SearchResult } from "../types";
 import { debugLog, debugWarn } from "../lib/debug";
-import { normalizeDiscussionUrl } from "../lib/discussionUrls";
+import { normalizeFacebookCaptureMode, normalizeOpportunityContentKind } from "../lib/facebookCapture";
+import { searchResultDedupeKey } from "../lib/searchResultKeys";
 import { sourceTargetsForSource } from "../lib/sourceTargets";
 import type { SearchProvider } from "./interfaces";
 
@@ -31,6 +32,7 @@ function resultFromItem(item: unknown): SearchResult | undefined {
     url,
     source: readString(item, "source") || "Facebook Groups",
     community: readString(item, "community") || "Facebook Group",
+    contentKind: normalizeOpportunityContentKind(readString(item, "contentKind")),
     authorOptional: readString(item, "authorOptional") || undefined,
     ageLabel: readString(item, "ageLabel") || "captured",
     activityLabel: readString(item, "activityLabel") || "captured post",
@@ -88,6 +90,7 @@ export class FacebookGroupsPlaywrightProvider implements SearchProvider {
   async search(query: string, campaign?: Campaign): Promise<SearchResult[]> {
     if (!campaign?.enabledSearchSources?.includes("facebook_groups")) return [];
     const targets = captureTargets(campaign);
+    const captureMode = normalizeFacebookCaptureMode(campaign.facebookCaptureMode);
     if (!targets.length) {
       this.debugSnapshot = {
         request: {
@@ -104,6 +107,8 @@ export class FacebookGroupsPlaywrightProvider implements SearchProvider {
       campaignId: campaign.id,
       campaignName: campaign.name,
       targets,
+      captureMode,
+      maxCommentsPerPost: captureMode === "posts_and_comments" ? 5 : 0,
       maxPostsPerGroup: maxPostsPerGroup(this.settings, targets.length),
       timeoutMs: Math.max(this.settings.requestTimeoutMs || 600000, 600000),
       headless: false,
@@ -111,6 +116,7 @@ export class FacebookGroupsPlaywrightProvider implements SearchProvider {
 
     debugLog("Facebook Playwright capture started", {
       campaign: campaign.name,
+      captureMode,
       targets: targets.map((target) => target.label),
       maxPostsPerGroup: input.maxPostsPerGroup,
     });
@@ -158,7 +164,7 @@ export class FacebookGroupsPlaywrightProvider implements SearchProvider {
   normalizeResults(results: SearchResult[]): SearchResult[] {
     const seen = new Set<string>();
     return results.filter((result) => {
-      const key = normalizeDiscussionUrl(result.url || result.title);
+      const key = searchResultDedupeKey(result);
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;

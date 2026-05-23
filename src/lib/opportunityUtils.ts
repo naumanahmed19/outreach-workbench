@@ -1,4 +1,4 @@
-import { normalizeDiscussionUrl } from "./discussionUrls";
+import { facebookCapturedDiscussionKey, normalizeDiscussionUrl } from "./discussionUrls";
 import type { Campaign, HistoryItem, Opportunity, OpportunityStatus } from "../types";
 
 export function opportunityActivityValue(activityLabel: string) {
@@ -53,9 +53,10 @@ function normalizeLocalBusinessUrl(rawUrl: string) {
   }
 }
 
-export function opportunityKey(opportunity: Pick<Opportunity, "url" | "title">) {
+export function opportunityKey(opportunity: Pick<Opportunity, "url" | "title"> & Partial<Pick<Opportunity, "contentKind">>) {
   const url = opportunity.url || "";
-  return normalizeLocalBusinessUrl(url) || normalizeDiscussionUrl(url || opportunity.title);
+  if (opportunity.contentKind === "comment") return `comment:${(url || opportunity.title).trim().toLowerCase()}`;
+  return normalizeLocalBusinessUrl(url) || facebookCapturedDiscussionKey(url) || normalizeDiscussionUrl(url || opportunity.title);
 }
 
 function opportunityStatusRank(status: OpportunityStatus) {

@@ -24,6 +24,7 @@ export interface CampaignSearchPlan {
 
 export interface CampaignSearchPlanInput {
   prompt: string;
+  sourcePrompt?: string;
   campaign: Campaign;
   searchId: string;
 }

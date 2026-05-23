@@ -30,6 +30,7 @@ const settingsSectionLabels: Record<SettingsSectionKey, string> = {
   rules: "Rules",
   history: "History",
   data: "Data",
+  about: "About",
 };
 
 export function pageBreadcrumbs({

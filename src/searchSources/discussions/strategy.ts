@@ -1,4 +1,5 @@
 import { uniqueStrings } from "../../lib/utils";
+import type { SearchSource } from "../../types";
 import { customWebSourceStrategy } from "../customWeb/strategy";
 import { facebookGroupsSourceStrategy } from "../facebookGroups/strategy";
 import { discussionQueries, shortPromptQuery } from "../shared/queryText";
@@ -6,6 +7,13 @@ import { isCombinedAgentSearch, type CampaignSearchStrategy } from "../shared/ty
 import { hackerNewsSourceStrategy } from "../hackerNews/strategy";
 import { redditSourceStrategy } from "../reddit/strategy";
 import { stackOverflowSourceStrategy } from "../stackoverflow/strategy";
+
+const apiOnlySources = new Set<SearchSource>(["reddit", "hacker_news", "stackoverflow", "google_places"]);
+
+function customWebRequestQuery(prompt: string, sourcePrompt?: string) {
+  const rawPrompt = (sourcePrompt?.trim() || prompt.trim()).replace(/\s+/g, " ");
+  return rawPrompt || shortPromptQuery(sourcePrompt?.trim() || prompt);
+}
 
 export const discussionCampaignStrategy: CampaignSearchStrategy = {
   id: "discussions",
@@ -17,12 +25,30 @@ export const discussionCampaignStrategy: CampaignSearchStrategy = {
     facebookGroupsSourceStrategy,
     customWebSourceStrategy,
   ],
-  createPlan({ prompt, campaign, searchId }) {
+  createPlan({ prompt, sourcePrompt, campaign, searchId }) {
     const allQueries = discussionQueries(prompt, campaign);
     const visibleQueries = allQueries.slice(0, 8);
+    const facebookOnly = campaign.enabledSearchSources.length === 1 && campaign.enabledSearchSources[0] === "facebook_groups";
+    if (facebookOnly) {
+      const request = shortPromptQuery(sourcePrompt?.trim() || "");
+      return {
+        allQueries,
+        visibleQueries,
+        searchRequests: [request],
+        mode: "direct_api",
+        planDetail: "1 Facebook capture request",
+        startDetail: "1 Facebook Playwright capture",
+      };
+    }
+
     const useCombinedAgentSearch = isCombinedAgentSearch(searchId);
+    const apiOnlySearch = campaign.enabledSearchSources.length > 0 &&
+      campaign.enabledSearchSources.every((source) => apiOnlySources.has(source));
+    const hasCustomWeb = campaign.enabledSearchSources.includes("custom_web");
     const searchRequests = useCombinedAgentSearch
-      ? uniqueStrings([shortPromptQuery(prompt) || campaign.name, ...visibleQueries]).slice(0, 4)
+      ? hasCustomWeb
+        ? [customWebRequestQuery(prompt, sourcePrompt) || campaign.name]
+        : uniqueStrings([shortPromptQuery(prompt) || campaign.name, ...visibleQueries]).slice(0, 4)
       : allQueries.slice(0, 4);
 
     return {
@@ -30,9 +56,19 @@ export const discussionCampaignStrategy: CampaignSearchStrategy = {
       visibleQueries,
       searchRequests,
       mode: useCombinedAgentSearch ? "combined_agent" : "multi_query",
-      planDetail: useCombinedAgentSearch ? "1 campaign-aware request" : `${visibleQueries.length} local queries`,
+      planDetail: useCombinedAgentSearch
+        ? hasCustomWeb
+          ? "1 Custom Web agent request"
+          : apiOnlySearch
+          ? `${searchRequests.length} API source request${searchRequests.length === 1 ? "" : "s"}`
+          : `${searchRequests.length} campaign-aware request${searchRequests.length === 1 ? "" : "s"}`
+        : `${visibleQueries.length} local queries`,
       startDetail: useCombinedAgentSearch
-        ? `${searchRequests.length} compact agent request${searchRequests.length === 1 ? "" : "s"}`
+        ? hasCustomWeb
+          ? "1 Custom Web search"
+          : apiOnlySearch
+          ? `${searchRequests.length} API-backed source search${searchRequests.length === 1 ? "" : "es"}`
+          : `${searchRequests.length} compact agent request${searchRequests.length === 1 ? "" : "s"}`
         : `${searchRequests.length} queries with ${searchId}`,
     };
   },

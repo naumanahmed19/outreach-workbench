@@ -1,6 +1,6 @@
 import { defaultSearchSources } from "../data/defaults";
 import type { Campaign, SearchSource } from "../types";
-import { sourceLabels, sourceTargetContext, sourceTargetLabels } from "./sourceTargets";
+import { sourceLabels, sourceTargetContext, sourceTargetLabels, sourceTargetsForSource } from "./sourceTargets";
 
 const sourceGuidance: Record<SearchSource, string> = {
   reddit: "Reddit: use community/problem wording people would write in posts, with subreddit context when available.",
@@ -34,11 +34,16 @@ export function searchSourceContext(campaign: Campaign) {
   const sources = enabledSources(campaign);
   const localBusinessOnly = sources.length === 1 && sources[0] === "google_places";
   const targets = localBusinessOnly ? "" : sourceTargetContext(campaign);
+  const redditTargets = sourceTargetsForSource(campaign, "reddit");
+  const redditFallbackContext = sources.includes("reddit") && redditTargets.length
+    ? `Reddit broad fallback: ${campaign.allowRedditBroadFallback ? "enabled after saved subreddit targets return no useful results" : "disabled; keep Reddit results inside saved subreddit targets"}.`
+    : "";
   return [
     `Enabled search sources: ${enabledSourceLabels(campaign)}.`,
     "Only prepare the search brief and query plan for those enabled sources.",
     "Do not add source names, communities, or query patterns for disabled sources.",
     targets ? `Source-specific targets:\n${targets}` : "",
+    redditFallbackContext,
     ...sources.map((source) => sourceGuidance[source]),
   ].join("\n");
 }

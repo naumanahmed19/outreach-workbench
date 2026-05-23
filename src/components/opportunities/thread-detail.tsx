@@ -19,6 +19,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select } from "../ui/select";
 import { analysisStatusDescription, OpportunityAnalysisBadge, RiskBadge } from "./opportunity-badges";
+import { OpportunityContentKindIcon } from "./opportunity-content-kind-icon";
 import { LocalLeadDetailPanel } from "./local-lead-detail-panel";
 import { OpportunityRelevanceMatrix } from "./opportunity-relevance-matrix";
 import { SourceIcon } from "./source-icon";
@@ -416,6 +417,9 @@ export function ThreadDetail({
               <span className="mt-0.5 shrink-0">
                 <SourceIcon source={opportunity.source} />
               </span>
+              <span className="mt-0.5 shrink-0">
+                <OpportunityContentKindIcon contentKind={opportunity.contentKind} />
+              </span>
               <h2 className="min-w-0 text-base font-semibold leading-6">{opportunity.title}</h2>
             </div>
             <CopyableThreadUrl url={opportunity.url} onCopyUrl={onCopyUrl} />
@@ -431,6 +435,7 @@ export function ThreadDetail({
 
         <div className="mb-4 grid grid-cols-2 gap-2">
           <DetailMetric label="Source" value={opportunity.source} />
+          <DetailMetric label="Type" value={(opportunity.contentKind || "post") === "comment" ? "Comment" : "Post"} />
           <DetailMetric label="Community" value={opportunity.community} />
           <DetailMetric label="Fit" value={opportunity.fitScore} />
           <DetailMetric label="Activity" value={opportunity.activityLabel} />

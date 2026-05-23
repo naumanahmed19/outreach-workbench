@@ -42,8 +42,9 @@ Fields:
   "description": string,
   "websiteUrl": string,
   "targetAudience": string,
-  "enabledSearchSources": array containing any of "reddit", "hacker_news", "stackoverflow", "facebook_groups", "custom_web", "google_places",
+  "enabledSearchSources": array containing any of "reddit", "hacker_news", "stackoverflow", "facebook_groups", "google_places",
   "sourceTargets": array of objects with { "source": one enabled source, "label": string, "url": optional string, "tags": optional string[], "enabled": true },
+  "allowRedditBroadFallback": boolean,
   "localLeadFilters": { "preferNoWebsite": boolean, "requirePhone": boolean, "excludeClosed": boolean, "requireCategoryMatch": boolean, "requireLocationMatch": boolean },
   "freshnessWindow": one of "day", "week", "month", "quarter", "year", "all",
   "oldThreadBehavior": one of "hide", "lower_fit_score", "mark_risk_high", "allow_warn",
@@ -68,7 +69,7 @@ Guidelines:
 - Source interpretation is binding: if the current campaign enables only "google_places", treat the user's phrase as a business/category/location lead search, not as people asking for recommendations.
 - For Local Businesses / google_places, default type to "lead_research" unless the user explicitly asks for market research. The targetAudience must be the businesses to contact, for example "Dental clinics in Amsterdam", not consumers, expats, students, or families who need dental care.
 - For Local Businesses / google_places, sourceTargets must contain category plus location searches such as "dental clinics in Amsterdam"; searchSuggestions should be Places-ready business queries, not Reddit/forum phrases like "looking for" or "recommend".
-- For Local Businesses / google_places, set localLeadFilters from the user's intent: preferNoWebsite when they ask for businesses without websites; requirePhone when they require phone/callable leads; excludeClosed should usually be true; requireCategoryMatch and requireLocationMatch only when the user wants strict category/location matching.
+- For Local Businesses / google_places, set localLeadFilters from the user's intent: preferNoWebsite should be false because website presence is an inbox filter, not search logic; requirePhone when they require phone/callable leads; excludeClosed should usually be true; requireCategoryMatch should be false because category fit is ranked, not hard-filtered; requireLocationMatch only when the user wants strict location matching.
 - Example: if the brief is "dental clinic in Amsterdam" and the source is google_places, output a lead research campaign for finding dental clinics in Amsterdam, with sourceTargets and searchSuggestions like "dental clinics in Amsterdam"; do not turn it into "people living in Amsterdam who need dental care".
 - Prefer practical, helpful, non-promotional outreach.
 - Keep final posting manual; do not propose automation, mass posting, account rotation, CAPTCHA bypassing, or proxy usage.
@@ -80,6 +81,7 @@ Guidelines:
 - When the website offers or provides a service/tool, search for people asking for help, recommendations, alternatives, examples, templates, calculators, or solutions to the problem it solves. Do not target threads where other providers are merely advertising the same service.
 - When the campaign is looking for service providers, search for people offering/providing that service and filter out buyers who are only asking for help.
 - Use sourceTargets for platform-specific places: Reddit subreddits, Stack Overflow tags, Hacker News keywords, Facebook Group names/URLs, custom forum domains, or Local Business category/location searches.
+- Set allowRedditBroadFallback to false by default; use true only when the user explicitly wants Reddit searches to leave saved subreddit targets if they return no results.
 - Add 5 to 8 searchSuggestions that the user could save and re-check later. Make them specific, varied, and grounded in the campaign audience, topics, and sourceTargets.
 - Search suggestions should include natural user phrasing for the inferred intent, such as "looking for", "recommend", "how do I", "need help with", "alternative to", or provider-specific phrases when the campaign is explicitly seeking providers.
 - Search suggestion kinds mean: "core" for obvious evergreen searches, "fresh" for latest/new questions, and "source" for community/source-specific searches.

@@ -16,6 +16,7 @@ import type {
   ResultRiskFilter,
   ResultSort,
   ResultStatusFilter,
+  ResultWebsiteFilter,
 } from "../types";
 
 interface UseCampaignInboxStateOptions {
@@ -27,6 +28,7 @@ interface UseCampaignInboxStateOptions {
   resultSourceFilter: string;
   resultRiskFilter: ResultRiskFilter;
   resultStatusFilter: ResultStatusFilter;
+  resultWebsiteFilter: ResultWebsiteFilter;
   hideWeakResults: boolean;
   resultSort: ResultSort;
   selectedOpportunityId?: string;
@@ -41,6 +43,7 @@ export function useCampaignInboxState({
   resultSourceFilter,
   resultRiskFilter,
   resultStatusFilter,
+  resultWebsiteFilter,
   hideWeakResults,
   resultSort,
   selectedOpportunityId,
@@ -88,6 +91,10 @@ export function useCampaignInboxState({
     () => Array.from(new Set(opportunityPool.map((opportunity) => opportunity.source))).sort(),
     [opportunityPool],
   );
+  const localLeadByOpportunityId = useMemo(
+    () => new Map(state.localLeadProfiles.map((profile) => [profile.opportunityId, profile])),
+    [state.localLeadProfiles],
+  );
 
   const visibleOpportunities = useMemo(() => {
     const filtered = opportunityPool.filter((opportunity) => {
@@ -95,6 +102,13 @@ export function useCampaignInboxState({
       if (resultRiskFilter !== "all" && opportunity.riskLabel !== resultRiskFilter) return false;
       if (resultStatusFilter === "all" && opportunity.status === "archived") return false;
       if (resultStatusFilter !== "all" && opportunity.status !== resultStatusFilter) return false;
+      if (resultWebsiteFilter !== "all") {
+        const lead = localLeadByOpportunityId.get(opportunity.id);
+        if (!lead) return false;
+        const hasWebsite = Boolean(lead.website);
+        if (resultWebsiteFilter === "with_website" && !hasWebsite) return false;
+        if (resultWebsiteFilter === "no_website" && hasWebsite) return false;
+      }
       if (hideWeakResults && opportunity.fitScore < 35) return false;
       return true;
     });
@@ -113,6 +127,8 @@ export function useCampaignInboxState({
     resultSort,
     resultSourceFilter,
     resultStatusFilter,
+    resultWebsiteFilter,
+    localLeadByOpportunityId,
     opportunityPool,
   ]);
 
@@ -125,9 +141,9 @@ export function useCampaignInboxState({
   const selectedSnapshot = state.threadSnapshots.find(
     (snapshot) => snapshot.opportunityId === selectedOpportunity?.id,
   );
-  const selectedLocalLeadProfile = state.localLeadProfiles.find(
-    (profile) => profile.opportunityId === selectedOpportunity?.id,
-  );
+  const selectedLocalLeadProfile = selectedOpportunity
+    ? localLeadByOpportunityId.get(selectedOpportunity.id)
+    : undefined;
   const selectedDraft = state.drafts.find((draft) => draft.opportunityId === selectedOpportunity?.id);
   const selectedUrlSeen = Boolean(
     selectedOpportunity &&
