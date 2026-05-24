@@ -183,7 +183,7 @@ export function CampaignsScreen({
           ) : null
         }
       />
-      <div className="min-h-0 flex-1 overflow-y-auto bg-white">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-background">
         <div className="min-h-full w-full">
           {selected ? (
             <CampaignForm
@@ -249,14 +249,14 @@ function CampaignListScreen({
 
   if (!campaigns.length) {
     return (
-      <div className="flex h-full min-h-0 flex-col bg-white">
+      <div className="flex h-full min-h-0 flex-col bg-background">
         <CampaignEmptyWelcome onCreateCampaign={onCreate} />
       </div>
     );
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-white">
+    <div className="flex h-full min-h-0 flex-col bg-background">
       <main className="scrollbar-soft min-h-0 flex-1 overflow-y-auto px-5 py-8 lg:p-[100px]">
         <div className="mx-auto grid w-full min-w-0 max-w-[980px] gap-7">
           <section className="grid gap-4">
@@ -468,7 +468,7 @@ function CampaignCreatePanel({
 
   return (
     <form
-      className="flex h-full min-h-0 flex-col bg-white"
+      className="flex h-full min-h-0 flex-col bg-background"
       onSubmit={(event) => {
         event.preventDefault();
         if (step === "reply") onSubmit();
@@ -1226,7 +1226,7 @@ function CampaignReplySection({
         <div className="grid w-full gap-3 sm:w-[560px]">
           {replyTemplates.length ? (
             replyTemplates.map((template) => (
-              <div key={template.id} className="grid gap-3 rounded-md border bg-white p-3">
+              <div key={template.id} className="grid gap-3 rounded-md border bg-card p-3">
                 <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
                   <SettingsInput
                     value={template.name}
@@ -1320,7 +1320,7 @@ function CampaignForm({
     <Tabs
       value={activeSection}
       onValueChange={(value) => onSectionChange(value as CampaignFormTab)}
-      className="flex h-full min-h-0 w-full flex-col gap-0 bg-white"
+      className="flex h-full min-h-0 w-full flex-col gap-0 bg-background"
     >
       <TabsList aria-label="Campaign settings sections" className="mx-5 mt-5 w-fit max-w-full overflow-x-auto md:hidden">
         {campaignFormTabs.map((tab) => (

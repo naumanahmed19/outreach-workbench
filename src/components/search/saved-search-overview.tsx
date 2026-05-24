@@ -69,7 +69,7 @@ export function SavedSearchOverview({
   const checkCount = savedSearch?.runs.length || (latestRun ? 1 : 0);
 
   return (
-    <div className="min-h-full w-full bg-white">
+    <div className="min-h-full w-full bg-background">
       <div className="px-5 py-4">
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-start gap-3">

@@ -67,7 +67,7 @@ export const Select = React.forwardRef<
         aria-label={ariaLabel}
         disabled={disabled}
         className={cn(
-          "inline-flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-card px-3 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+          "inline-flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-sm outline-none transition focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
           minWidthClass,
           className,
         )}
@@ -82,7 +82,7 @@ export const Select = React.forwardRef<
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
         <BaseSelect.Positioner sideOffset={6} align="start" className="z-50">
-          <BaseSelect.Popup className="min-w-[var(--anchor-width)] rounded-md border bg-card p-1 text-card-foreground shadow-lg outline-none">
+          <BaseSelect.Popup className="min-w-[var(--anchor-width)] rounded-md border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
             <BaseSelect.List>
               {options.map((option) => (
                 <BaseSelect.Item

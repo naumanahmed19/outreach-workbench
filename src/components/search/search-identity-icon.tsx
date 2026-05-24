@@ -10,7 +10,7 @@ export function SearchIdentityIcon({ campaign }: { campaign?: Campaign }) {
         <CampaignIconAvatar
           campaign={campaign}
           size="sm"
-          className="absolute -bottom-1 -right-1 h-4 w-4 rounded-sm ring-2 ring-white"
+          className="absolute -bottom-1 -right-1 h-4 w-4 rounded-sm ring-2 ring-background"
         />
       ) : null}
     </span>

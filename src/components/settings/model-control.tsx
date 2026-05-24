@@ -44,7 +44,7 @@ export function ModelControl({
           "text-foreground",
           compact
             ? "h-7 w-36 max-w-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
-            : "h-9 w-full max-w-none justify-between border bg-card px-3 shadow-sm",
+            : "h-9 w-full max-w-none justify-between border bg-background px-3 shadow-sm",
           controlClassName,
         )}
       />
@@ -65,7 +65,7 @@ export function ModelControl({
           "text-foreground",
           compact
             ? "h-7 w-44 max-w-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
-            : "h-9 w-full max-w-none justify-between border bg-card px-3 shadow-sm",
+            : "h-9 w-full max-w-none justify-between border bg-background px-3 shadow-sm",
           controlClassName,
         )}
       />
@@ -86,7 +86,7 @@ export function ModelControl({
           "text-foreground",
           compact
             ? "h-7 w-44 max-w-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
-            : "h-9 w-full max-w-none justify-between border bg-card px-3 shadow-sm",
+            : "h-9 w-full max-w-none justify-between border bg-background px-3 shadow-sm",
           controlClassName,
         )}
       />
@@ -161,7 +161,7 @@ function SettingsModelDropdown<T extends string>({
       </BaseSelect.Trigger>
       <BaseSelect.Portal>
         <BaseSelect.Positioner sideOffset={6} align="start" className="z-50">
-          <BaseSelect.Popup className="min-w-[190px] rounded-md border bg-card p-1 text-card-foreground shadow-lg outline-none">
+          <BaseSelect.Popup className="min-w-[190px] rounded-md border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
             <BaseSelect.List>
               {options.map((option) => (
                 <BaseSelect.Item

@@ -110,7 +110,7 @@ export function SearchRecommendations({
                     type="button"
                     disabled={disabled}
                     onClick={() => onSelect(item.query)}
-                    className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-md border bg-white px-3 py-2.5 text-left text-sm transition hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                    className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-md border bg-card px-3 py-2.5 text-left text-sm transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                   >
                     {item.source ? (
                       <SourceIcon source={sourceLabels[item.source] || item.source} compact />

@@ -192,7 +192,7 @@ function CampaignAssistantTaskButton({
     <button
       type="button"
       className={cn(
-        "flex min-w-0 items-start gap-2 rounded-md border border-border/70 bg-white px-2 py-2 text-left text-xs shadow-sm transition hover:border-border hover:bg-white",
+        "flex min-w-0 items-start gap-2 rounded-md border border-sidebar-border bg-background px-2 py-2 text-left text-xs shadow-sm transition hover:border-border hover:bg-accent",
         task.status === "running" && "border-blue-200 bg-blue-50/80 shadow-[0_0_0_1px_rgba(37,99,235,0.08)]",
         compact && "mx-2",
       )}
@@ -422,7 +422,7 @@ export function AppSidebar({
     <Sidebar
       data-slot="app-sidebar"
       data-variant={variant}
-      className="bg-[#eef3f6]"
+      className="bg-sidebar"
       style={{ width: "var(--sidebar-width)" }}
     >
       <SidebarHeader>
@@ -462,7 +462,7 @@ export function AppSidebar({
             <button
               type="button"
               title="Create campaign"
-              className="mr-1 rounded-md p-1 text-muted-foreground hover:bg-white hover:text-foreground"
+              className="mr-1 rounded-md p-1 text-sidebar-foreground/70 hover:bg-background hover:text-foreground"
               onClick={onCreateCampaign}
             >
               <Plus className="h-4 w-4" />
@@ -493,7 +493,7 @@ export function AppSidebar({
                   <div
                     className={cn(
                       "group/campaign rounded-md transition-colors",
-                      isSelectedCampaign ? "bg-white shadow-sm" : "hover:bg-white/60",
+                      isSelectedCampaign ? "bg-background text-foreground shadow-sm" : "hover:bg-background hover:text-foreground",
                     )}
                   >
                     <div className="flex min-w-0 items-start gap-1">
@@ -638,7 +638,7 @@ export function AppSidebar({
           <SidebarMenuItem>
             <ContextMenu>
               <ContextMenuTrigger className="block rounded-md">
-                <div className="flex h-8 w-full min-w-0 items-center overflow-hidden rounded-md text-sm text-foreground/80 transition-colors hover:bg-white/70 hover:text-foreground">
+                <div className="flex h-8 w-full min-w-0 items-center overflow-hidden rounded-md text-sm text-sidebar-foreground/80 transition-colors hover:bg-background hover:text-foreground">
                   <button
                     type="button"
                     className="flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -652,7 +652,7 @@ export function AppSidebar({
                       type="button"
                       aria-label="Open settings menu"
                       title="Open settings menu"
-                      className="flex h-full w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-white hover:text-foreground"
+                      className="flex h-full w-8 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/70 transition hover:bg-background hover:text-foreground"
                     >
                       <Ellipsis className="h-4 w-4" aria-hidden="true" />
                     </MenuTrigger>

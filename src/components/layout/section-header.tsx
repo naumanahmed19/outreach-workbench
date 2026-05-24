@@ -12,7 +12,7 @@ export function SectionHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="sticky top-0 z-20 flex min-h-[var(--header-height)] items-center justify-between gap-4 rounded-tl-xl border-b bg-white/95 px-5 py-2.5 backdrop-blur">
+    <div className="sticky top-0 z-20 flex min-h-[var(--header-height)] items-center justify-between gap-4 rounded-tl-lg border-b bg-background/95 px-5 py-2.5 backdrop-blur">
       <div className="min-w-0">
         <h1 className="truncate text-base font-semibold">{title}</h1>
         {description ? <p className="mt-0.5 truncate text-sm text-muted-foreground">{description}</p> : null}

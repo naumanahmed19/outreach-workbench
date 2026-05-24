@@ -165,7 +165,7 @@ export function DraftQueueScreen({
                       <Textarea
                         value={draft.draftText}
                         onChange={(event) => onUpdate(draft, event.target.value)}
-                        className="min-h-36 bg-white leading-6"
+                        className="min-h-36 bg-background leading-6"
                       />
                       <div className="flex flex-wrap justify-end gap-2">
                         <Button variant="outline" size="sm" onClick={() => onPrepareReply(draft)} disabled={!opportunity}>

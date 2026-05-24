@@ -97,7 +97,7 @@ function AppTitleCommandBox({
         type="button"
         data-command-search
         aria-label="Open command search"
-        className="mx-auto flex h-7 w-full max-w-64 items-center gap-2 rounded-md border bg-white/80 px-2.5 text-left text-xs text-muted-foreground shadow-sm transition hover:bg-white hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="mx-auto flex h-7 w-full max-w-64 items-center gap-2 rounded-md border bg-background px-2.5 text-left text-xs text-muted-foreground shadow-sm transition hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => setOpen(true)}
       >
         <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -106,12 +106,12 @@ function AppTitleCommandBox({
 
       {open ? (
         <div
-          className="fixed inset-0 z-50 bg-black/25 px-4 pt-[12vh]"
+          className="fixed inset-0 z-50 bg-background/80 px-4 pt-[12vh] backdrop-blur-sm"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setOpen(false);
           }}
         >
-          <div data-command-search className="mx-auto w-full max-w-xl overflow-hidden rounded-lg border bg-card text-card-foreground shadow-2xl">
+          <div data-command-search className="mx-auto w-full max-w-xl overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-lg">
             <Command
               items={commands}
               value={value}
@@ -174,7 +174,7 @@ export function AppTitleBar({
 
   return (
     <div
-      className="flex h-[42px] shrink-0 select-none items-center justify-between bg-[#eef3f6] px-3 text-xs text-muted-foreground"
+      className="flex h-[42px] shrink-0 select-none items-center justify-between bg-sidebar px-3 text-xs text-sidebar-foreground/70"
       onMouseDown={(event) => void startTitlebarDrag(event)}
       onDoubleClick={(event) => void toggleTitlebarMaximize(event)}
     >
@@ -191,7 +191,7 @@ export function AppTitleBar({
             <button
               type="button"
               title="Minimize"
-              className="flex w-11 items-center justify-center transition hover:bg-white/70 hover:text-foreground"
+              className="flex w-11 items-center justify-center transition hover:bg-background hover:text-foreground"
               onClick={() => void runWindowAction("minimize")}
             >
               <Minus className="h-3.5 w-3.5" />
@@ -199,7 +199,7 @@ export function AppTitleBar({
             <button
               type="button"
               title="Maximize"
-              className="flex w-11 items-center justify-center transition hover:bg-white/70 hover:text-foreground"
+              className="flex w-11 items-center justify-center transition hover:bg-background hover:text-foreground"
               onClick={() => void runWindowAction("maximize")}
             >
               <Maximize2 className="h-3.5 w-3.5" />

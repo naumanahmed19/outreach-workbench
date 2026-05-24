@@ -1,10 +1,10 @@
 import type { KeyboardEvent, MouseEvent } from "react";
-import { Archive, Clipboard, ExternalLink, Link2Off, Loader2, MessageSquareText, SkipForward } from "lucide-react";
+import { Archive, Bot, Clipboard, ExternalLink, Link2Off, Loader2, MessageSquareText, SkipForward } from "lucide-react";
 import { statusLabel } from "../../lib/statusLabel";
 import { cn } from "../../lib/utils";
 import type { Opportunity } from "../../types";
 import { Button } from "../ui/button";
-import { OpportunityAiAnalysisNotice } from "./opportunity-ai-analysis-notice";
+import { opportunityNeedsAiAnalysis } from "./opportunity-ai-analysis-notice";
 import {
   DotMetric,
   DraftErrorBadge,
@@ -77,6 +77,7 @@ export function OpportunityListItem({
   onStartAiAnalysis?: (opportunity: Opportunity) => void;
 }) {
   const isReviewMode = actionMode === "review";
+  const showAiAnalysisButton = Boolean(selected && onStartAiAnalysis && opportunityNeedsAiAnalysis(opportunity));
 
   return (
     <div
@@ -111,14 +112,6 @@ export function OpportunityListItem({
           <span className="mt-2 block line-clamp-2 text-xs leading-5 text-red-700">
             {draftError}
           </span>
-        ) : null}
-        {selected ? (
-          <OpportunityAiAnalysisNotice
-            opportunity={opportunity}
-            compact
-            className="mt-2"
-            onStartAiAnalysis={onStartAiAnalysis}
-          />
         ) : null}
         <span className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {metadataPrefix ? (
@@ -188,6 +181,20 @@ export function OpportunityListItem({
       </div>
       <span className="flex shrink-0 flex-col items-end gap-2 text-right">
         <OpportunityMetricCard ageLabel={opportunity.ageLabel} fitScore={opportunity.fitScore} />
+        {showAiAnalysisButton ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            title="Run AI analysis"
+            aria-label="Run AI analysis"
+            className="h-7 w-[70px] gap-1 px-1 text-[11px]"
+            onClick={() => onStartAiAnalysis?.(opportunity)}
+          >
+            <Bot className="h-3.5 w-3.5" />
+            Run AI
+          </Button>
+        ) : null}
         {onSkip ? (
           <Button
             size="icon"

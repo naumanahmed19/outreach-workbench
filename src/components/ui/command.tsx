@@ -41,7 +41,7 @@ const CommandPopup = React.forwardRef<
   <BaseAutocomplete.Popup
     ref={ref}
     className={cn(
-      "min-w-[var(--anchor-width)] overflow-hidden rounded-md border bg-card text-card-foreground shadow-lg outline-none",
+      "min-w-[var(--anchor-width)] overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg outline-none",
       className,
     )}
     {...props}
@@ -77,7 +77,7 @@ const CommandItem = React.forwardRef<
     ref={ref}
     className={cn(
       "flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-2 text-sm outline-none",
-      "data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[selected]:bg-muted",
+      "data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[selected]:bg-accent data-[selected]:text-accent-foreground",
       className,
     )}
     {...props}

@@ -62,8 +62,8 @@ export type InboxWorkspaceProps = {
   onSelectSavedSearch: (searchId: string) => void;
   onReview: (opportunity: Opportunity) => void;
   onNoLink: (opportunity: Opportunity) => void;
-  onDraftMode: (opportunity: Opportunity, mode: DraftMode) => void;
-  onDraftTemplate: (opportunity: Opportunity, templateId: string) => void;
+  onDraftMode: (opportunity: Opportunity, mode: DraftMode, instruction?: string) => void;
+  onDraftTemplate: (opportunity: Opportunity, templateId: string, instruction?: string) => void;
   onDraftVisible: (options?: { minFitScore?: number }) => void;
   onSkip: (opportunity: Opportunity) => void;
   onArchive: (opportunity: Opportunity) => void;
@@ -286,7 +286,7 @@ export function InboxWorkspace({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
       <BreadcrumbHeader
         title={campaign ? campaign.name : "Outreach Workbench"}
         breadcrumbs={breadcrumbItems}
@@ -326,10 +326,10 @@ export function InboxWorkspace({
             : `minmax(320px, 1fr) 1px minmax(420px, ${rightPaneWidth}px)`,
         }}
       >
-        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-bl-xl bg-white">
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-bl-lg bg-background">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {!shouldShowSearchComposer ? (
-            <div className="shrink-0 border-b bg-white px-4 py-3">
+            <div className="shrink-0 border-b bg-background/95 px-4 py-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-3">
                   <ResultsFilterMenu
@@ -436,7 +436,7 @@ export function InboxWorkspace({
                         type="button"
                         aria-label="More inbox actions"
                         title="More inbox actions"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border bg-background text-muted-foreground transition hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                         disabled={isRunning}
                       >
                         <Ellipsis className="h-4 w-4" aria-hidden="true" />
@@ -529,7 +529,7 @@ export function InboxWorkspace({
               onPointerDown={beginInboxResize}
             />
 
-            <aside className="scrollbar-soft min-h-0 overflow-y-auto bg-white/65">
+            <aside className="scrollbar-soft min-h-0 overflow-y-auto bg-muted/20">
               {selectedOpportunity ? (
                 <ThreadDetail
                   opportunity={selectedOpportunity}
@@ -542,15 +542,16 @@ export function InboxWorkspace({
                   duplicateWording={duplicateWording}
                   linkUsedToday={linkUsedToday}
                   replyTemplates={(campaign?.replyTemplates || []).filter((template) => template.enabled)}
-                  onDraftMode={(mode) => onDraftMode(selectedOpportunity, mode)}
-                  onDraftTemplate={(templateId) => onDraftTemplate(selectedOpportunity, templateId)}
+                  onDraftMode={(mode, instruction) => onDraftMode(selectedOpportunity, mode, instruction)}
+                  onDraftTemplate={(templateId, instruction) =>
+                    onDraftTemplate(selectedOpportunity, templateId, instruction)
+                  }
                   onApprove={() => selectedDraft && onApproveDraft(selectedDraft)}
                   onUpdateDraft={(draftText) => selectedDraft && onUpdateDraft(selectedDraft, draftText)}
                   onManualPosted={() => selectedDraft && onManualPosted(selectedDraft)}
                   onCopyUrl={() => onCopyUrl(selectedOpportunity)}
                   onCopy={() => selectedDraft && onCopyDraft(selectedDraft)}
                   onCopyPayload={(mode, templateId) => onCopyPayload(selectedOpportunity, mode, templateId)}
-                  onStartAiAnalysis={startOpportunityAiAnalysis}
                   onPrepareReply={() => onPrepareReply(selectedOpportunity)}
                   onOpen={() => onOpen(selectedOpportunity)}
                   onClose={onCloseDetail}

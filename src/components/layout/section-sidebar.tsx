@@ -49,13 +49,13 @@ export function SectionSidebar<Key extends string>({
     <Sidebar
       data-slot="app-sidebar"
       data-variant={variant}
-      className="bg-[#eef3f6]"
+      className="bg-sidebar"
       style={{ width: "var(--sidebar-width)" }}
     >
-      <SidebarHeader className="gap-3 border-b border-border/70">
+      <SidebarHeader className="gap-3 border-b border-sidebar-border">
         <button
           type="button"
-          className="flex h-8 w-fit items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition hover:bg-white hover:text-foreground"
+          className="flex h-8 w-fit items-center gap-2 rounded-md px-2 text-sm text-sidebar-foreground/70 transition hover:bg-background hover:text-foreground"
           onClick={onBack}
         >
           <ArrowLeft className="h-4 w-4" />
@@ -69,7 +69,7 @@ export function SectionSidebar<Key extends string>({
           <button
             type="button"
             className={cn(
-              "mx-2 flex min-w-0 items-start gap-2 rounded-md border border-border/70 bg-white px-2 py-2 text-left text-xs shadow-sm transition hover:border-border hover:bg-white",
+              "mx-2 flex min-w-0 items-start gap-2 rounded-md border border-sidebar-border bg-background px-2 py-2 text-left text-xs shadow-sm transition hover:border-border hover:bg-accent",
               assistantTask.status === "running" &&
                 "border-blue-200 bg-blue-50/80 shadow-[0_0_0_1px_rgba(37,99,235,0.08)]",
             )}

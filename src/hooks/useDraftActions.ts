@@ -45,6 +45,13 @@ function campaignWithDraftInstruction(campaign: Campaign, instruction?: string):
   };
 }
 
+function appendDraftInstruction(baseInstruction?: string, extraInstruction?: string) {
+  const base = baseInstruction?.trim();
+  const extra = extraInstruction?.trim();
+  if (!extra) return base;
+  return [base, `Additional instruction:\n${extra}`].filter(Boolean).join("\n\n");
+}
+
 export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
   const [state, setState] = useWorkbenchAppState();
   const [, setDraftingOpportunityCounts] = useWorkbenchUiField("draftingOpportunityCounts");
@@ -194,12 +201,14 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
     await ensureDraft(opportunity, "Create a no-link version");
   }
 
-  async function createDraftMode(opportunity: Opportunity, mode: DraftMode) {
+  async function createDraftMode(opportunity: Opportunity, mode: DraftMode, instruction?: string) {
     setSelectedOpportunityId(opportunity.id);
-    await ensureDraft(opportunity, draftModeInstruction(mode), { forceFresh: mode === "helpful" });
+    await ensureDraft(opportunity, appendDraftInstruction(draftModeInstruction(mode), instruction), {
+      forceFresh: mode === "helpful" || Boolean(instruction?.trim()),
+    });
   }
 
-  async function createDraftTemplate(opportunity: Opportunity, templateId: string) {
+  async function createDraftTemplate(opportunity: Opportunity, templateId: string, instruction?: string) {
     if (!selectedCampaign) return;
     const template = findReplyTemplate(selectedCampaign, templateId);
     if (!template) {
@@ -207,7 +216,7 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
       return;
     }
     setSelectedOpportunityId(opportunity.id);
-    await ensureDraft(opportunity, replyTemplateInstruction(template), { forceFresh: true });
+    await ensureDraft(opportunity, appendDraftInstruction(replyTemplateInstruction(template), instruction), { forceFresh: true });
   }
 
   function skipOpportunity(opportunity: Opportunity) {

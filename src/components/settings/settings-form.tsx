@@ -67,7 +67,7 @@ export function SettingsToggle({
     >
       <span
         className={cn(
-          "absolute top-1 h-4 w-4 rounded-full bg-white shadow-sm transition-transform",
+          "absolute top-1 h-4 w-4 rounded-full bg-background shadow-sm transition-transform",
           checked ? "translate-x-6" : "translate-x-1",
         )}
       />
@@ -92,7 +92,7 @@ export function SettingsSegmented<T extends string>({
           type="button"
           className={cn(
             "h-7 rounded-sm px-3 text-xs font-medium text-muted-foreground transition",
-            value === option.value && "bg-card text-foreground shadow-sm",
+            value === option.value && "bg-background text-foreground shadow-sm",
           )}
           onClick={() => onChange(option.value)}
         >

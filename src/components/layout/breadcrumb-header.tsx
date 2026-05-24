@@ -23,7 +23,7 @@ export function BreadcrumbHeader({
   const breadcrumbItems = breadcrumbs?.length ? breadcrumbs : description ? [description] : [];
 
   return (
-    <header className="sticky top-0 z-20 flex h-[var(--header-height)] shrink-0 items-center gap-2 rounded-tl-xl border-b bg-white/95 px-4 backdrop-blur">
+    <header className="sticky top-0 z-20 flex h-[var(--header-height)] shrink-0 items-center gap-2 rounded-tl-lg border-b bg-background/95 px-4 backdrop-blur">
       <Button
         variant="ghost"
         size="icon"
@@ -52,7 +52,7 @@ export function BreadcrumbHeader({
                 </BasePopover.Trigger>
                 <BasePopover.Portal>
                   <BasePopover.Positioner sideOffset={8} align="start" className="z-50">
-                    <BasePopover.Popup className="max-w-md rounded-md border bg-card p-3 text-sm leading-6 text-card-foreground shadow-lg outline-none">
+                    <BasePopover.Popup className="max-w-md rounded-md border bg-popover p-3 text-sm leading-6 text-popover-foreground shadow-lg outline-none">
                       {item}
                     </BasePopover.Popup>
                   </BasePopover.Positioner>

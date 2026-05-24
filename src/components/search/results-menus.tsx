@@ -116,7 +116,7 @@ export function ResultsFilterMenu({
       </BasePopover.Trigger>
       <BasePopover.Portal>
         <BasePopover.Positioner sideOffset={8} align="start" className="z-50">
-          <BasePopover.Popup className="w-72 rounded-md border bg-card p-2 text-card-foreground shadow-lg outline-none">
+          <BasePopover.Popup className="w-72 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg outline-none">
             <div className="grid gap-3">
               <div>
                 <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-normal text-muted-foreground">
@@ -276,7 +276,7 @@ export function ResultsSortMenu({
       </BasePopover.Trigger>
       <BasePopover.Portal>
         <BasePopover.Positioner sideOffset={8} align="end" className="z-50">
-          <BasePopover.Popup className="w-44 rounded-md border bg-card p-1 text-card-foreground shadow-lg outline-none">
+          <BasePopover.Popup className="w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
             {options.map((option) => (
               <button
                 key={option}

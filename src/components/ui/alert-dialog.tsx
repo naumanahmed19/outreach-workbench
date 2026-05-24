@@ -27,7 +27,7 @@ export function AlertDialogContent({
       <BaseAlertDialog.Backdrop className="fixed inset-0 z-50 bg-black/35" />
       <BaseAlertDialog.Popup
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border bg-card p-5 text-card-foreground shadow-lg outline-none",
+          "fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border bg-background p-5 text-foreground shadow-lg outline-none",
           className,
         )}
         {...props}
@@ -71,7 +71,7 @@ export function AlertDialogCancel({
   return (
     <BaseAlertDialog.Close
       className={cn(
-        "inline-flex h-9 items-center justify-center rounded-md border bg-card px-3 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "inline-flex h-9 items-center justify-center rounded-md border border-input bg-background px-3 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
       {...props}

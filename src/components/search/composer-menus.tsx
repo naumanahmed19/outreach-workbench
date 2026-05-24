@@ -72,7 +72,7 @@ export function CampaignTypeMenu({
       </BasePopover.Trigger>
       <BasePopover.Portal>
         <BasePopover.Positioner sideOffset={8} align="start" className="z-50">
-          <BasePopover.Popup className="w-80 rounded-md border bg-card p-2 text-card-foreground shadow-lg outline-none">
+          <BasePopover.Popup className="w-80 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg outline-none">
             <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-normal text-muted-foreground">
               Campaign type
             </div>
@@ -141,7 +141,7 @@ export function ComposerProviderMenu({
       </BasePopover.Trigger>
       <BasePopover.Portal>
         <BasePopover.Positioner sideOffset={8} align="start" className="z-50">
-          <BasePopover.Popup className="w-72 rounded-md border bg-card p-2 text-card-foreground shadow-lg outline-none">
+          <BasePopover.Popup className="w-72 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg outline-none">
             <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-normal text-muted-foreground">
               Provider
             </div>
@@ -336,7 +336,7 @@ export function ComposerSourceMenu({
       </BasePopover.Trigger>
       <BasePopover.Portal>
         <BasePopover.Positioner sideOffset={8} align="start" className="z-50">
-          <BasePopover.Popup className="w-56 rounded-md border bg-card p-2 text-card-foreground shadow-lg outline-none">
+          <BasePopover.Popup className="w-56 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg outline-none">
             <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-normal text-muted-foreground">
               Search source
             </div>
@@ -412,7 +412,7 @@ export function ComposerSearchOptionsMenu({
       </BasePopover.Trigger>
       <BasePopover.Portal>
         <BasePopover.Positioner sideOffset={8} align="start" className="z-50">
-          <BasePopover.Popup className="w-72 rounded-md border bg-card p-2 text-card-foreground shadow-lg outline-none">
+          <BasePopover.Popup className="w-72 rounded-md border bg-popover p-2 text-popover-foreground shadow-lg outline-none">
             <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-normal text-muted-foreground">
               Results
             </div>

@@ -57,7 +57,7 @@ export function CampaignInboxOverview({
   const recentSearches = savedSearches.slice(0, 4);
 
   return (
-    <div className="min-h-full w-full bg-white">
+    <div className="min-h-full w-full bg-background">
       <div className="px-5 py-4">
         <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -116,7 +116,7 @@ export function CampaignInboxOverview({
                   key={search.id}
                   type="button"
                   title={search.originalPrompt}
-                  className="group grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border bg-white px-3 py-2.5 text-left text-xs transition hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="group grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border bg-card px-3 py-2.5 text-left text-xs transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => onSelectSavedSearch(search.id)}
                 >
                   <span className="grid min-w-0 gap-1">

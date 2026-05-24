@@ -5,6 +5,7 @@ import { providerLabel } from "../../lib/providerLabels";
 import { cn, nowIso } from "../../lib/utils";
 import { useWorkbenchAppState, useWorkbenchUiField } from "../../store/workbenchStore";
 import type { Opportunity } from "../../types";
+import { AssistantTaskIndicator } from "../layout/assistant-task-indicator";
 import { Button } from "../ui/button";
 import { ButtonGroup } from "../ui/button-group";
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -43,8 +44,8 @@ export function OpportunityAnalysisActivityIndicator({ opportunities }: { opport
 
   if (!activeCount && !failedCount && !localCount) return null;
 
-  const isAnalyzing = analyzingCount > 0;
   const hasActiveWork = activeCount > 0;
+  const indicatorStatus = hasActiveWork ? "running" : failedCount ? "error" : undefined;
   const label = hasActiveWork ? formatActivityLabel(analyzingCount, pendingCount) : formatIdleLabel(localCount, failedCount);
   const totalCount = activeCount + failedCount + localCount + completedCount;
   const providerName = providerLabel(state.settings.provider);
@@ -112,15 +113,26 @@ export function OpportunityAnalysisActivityIndicator({ opportunities }: { opport
         size="sm"
         className={cn(
           "h-8 max-w-[240px] px-2.5 text-xs",
-          hasActiveWork && "border-violet-200",
-          failedCount && "border-red-200 text-red-700 hover:bg-red-50",
+          hasActiveWork && "border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-50",
+          !hasActiveWork && failedCount && "border-red-200 text-red-700 hover:bg-red-50",
         )}
         aria-label={mainActionLabel}
         title={mainActionLabel}
         disabled={!mainActionIds.length}
         onClick={() => queueAnalysis(mainActionIds)}
       >
-        <Bot className={cn("h-3.5 w-3.5 shrink-0", isAnalyzing && "animate-pulse")} />
+        {indicatorStatus ? (
+          <AssistantTaskIndicator
+            status={indicatorStatus}
+            className={cn(
+              "h-3.5 w-3.5 bg-transparent",
+              indicatorStatus === "running" && "text-blue-700",
+              indicatorStatus === "error" && "text-red-700",
+            )}
+          />
+        ) : (
+          <Bot className="h-3.5 w-3.5 shrink-0" />
+        )}
         <span className="hidden min-w-0 truncate sm:inline">AI Analysis ({totalCount})</span>
         {failedCount ? <span className="hidden shrink-0 sm:inline">(Error)</span> : null}
         <span className="sm:hidden">{totalCount}</span>
@@ -134,8 +146,8 @@ export function OpportunityAnalysisActivityIndicator({ opportunities }: { opport
               size="icon"
               className={cn(
                 "h-8 w-8",
-                hasActiveWork && "border-violet-200",
-                failedCount && "border-red-200 text-red-700 hover:bg-red-50",
+                hasActiveWork && "border-blue-200 bg-blue-50/80 text-blue-700 hover:bg-blue-50",
+                !hasActiveWork && failedCount && "border-red-200 text-red-700 hover:bg-red-50",
               )}
               aria-label={`Open AI analysis actions: ${label}`}
               title={`AI analysis activity: ${label}`}

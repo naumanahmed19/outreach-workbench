@@ -397,7 +397,7 @@ export default function App() {
           />
         ) : null}
         <SidebarInset>
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white">
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
             {appBusy ? (
               <div className="grid h-full place-items-center text-sm text-muted-foreground">Loading workspace...</div>
             ) : (

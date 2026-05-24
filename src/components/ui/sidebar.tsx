@@ -8,7 +8,7 @@ export function SidebarProvider({
   return (
     <div
       data-slot="sidebar-provider"
-      className={cn("flex h-screen flex-col overflow-hidden bg-[#eef3f6] text-foreground", className)}
+      className={cn("flex h-screen flex-col overflow-hidden bg-sidebar text-sidebar-foreground", className)}
       {...props}
     />
   );
@@ -21,7 +21,7 @@ export function SidebarInset({
   return (
     <div
       data-slot="sidebar-inset"
-      className={cn("flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-l-xl bg-white", className)}
+      className={cn("flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-l-lg border-l bg-background", className)}
       {...props}
     />
   );
@@ -106,8 +106,8 @@ export const SidebarMenuButton = React.forwardRef<
     className={cn(
       "flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors",
       isActive
-        ? "bg-white text-foreground shadow-sm"
-        : "text-foreground/80 hover:bg-white/70 hover:text-foreground",
+        ? "bg-background text-foreground shadow-sm"
+        : "text-sidebar-foreground/80 hover:bg-background hover:text-foreground",
       className,
     )}
     {...props}

@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   AlertTriangle,
+  Bot,
   Bug,
   Check,
+  ChevronDown,
   Clipboard,
   ExternalLink,
   Link,
@@ -17,7 +19,9 @@ import type { CampaignReplyTemplate, Draft, DraftMode, LocalLeadProfile, Opportu
 import { WorkbenchComposer } from "../composer/workbench-composer";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Field } from "../ui/field";
 import { Select } from "../ui/select";
+import { Textarea } from "../ui/textarea";
 import { OpportunityAiAnalysisNotice } from "./opportunity-ai-analysis-notice";
 import { analysisStatusDescription, OpportunityAnalysisBadge, RiskBadge } from "./opportunity-badges";
 import { OpportunityContentKindIcon } from "./opportunity-content-kind-icon";
@@ -36,15 +40,14 @@ type ThreadDetailProps = {
   duplicateWording: boolean;
   linkUsedToday: boolean;
   replyTemplates: CampaignReplyTemplate[];
-  onDraftMode: (mode: DraftMode) => void;
-  onDraftTemplate: (templateId: string) => void;
+  onDraftMode: (mode: DraftMode, instruction?: string) => void;
+  onDraftTemplate: (templateId: string, instruction?: string) => void;
   onApprove: () => void;
   onUpdateDraft: (draftText: string) => void;
   onManualPosted: () => void;
   onCopyUrl: () => void;
   onCopy: () => void;
   onCopyPayload: (mode: DraftMode, templateId?: string) => void | Promise<void>;
-  onStartAiAnalysis?: (opportunity: Opportunity) => void;
   onPrepareReply: () => void;
   onOpen: () => void;
   onClose: () => void;
@@ -200,6 +203,17 @@ function OpportunityContext({ opportunity, content }: { opportunity: Opportunity
 
 type DraftStyleValue = `mode:${DraftMode}` | `template:${string}`;
 
+const draftPanelDefaultHeight = 236;
+const draftPanelMinHeight = 220;
+const draftPanelMaxHeight = 560;
+const draftPanelViewportMaxRatio = 0.72;
+
+function clampDraftPanelHeight(height: number, viewportHeight = draftPanelMaxHeight) {
+  const viewportMaxHeight = Math.floor(viewportHeight * draftPanelViewportMaxRatio);
+  const maxHeight = Math.max(draftPanelMinHeight, Math.min(draftPanelMaxHeight, viewportMaxHeight));
+  return Math.min(maxHeight, Math.max(draftPanelMinHeight, height));
+}
+
 function draftStyleMode(value: DraftStyleValue): DraftMode {
   return value.startsWith("mode:") ? (value.slice(5) as DraftMode) : "helpful";
 }
@@ -286,17 +300,25 @@ function DraftReplyPanel({
 >) {
   const [selectedDraftStyle, setSelectedDraftStyle] = useState<DraftStyleValue>("mode:helpful");
   const [payloadCopied, setPayloadCopied] = useState(false);
+  const [regenerateOpen, setRegenerateOpen] = useState(false);
+  const [regenerateInstruction, setRegenerateInstruction] = useState("");
+  const [draftPanelHeight, setDraftPanelHeight] = useState(draftPanelDefaultHeight);
+  const regeneratePromptId = `draft-regenerate-${selectedDraftStyle.replace(/[^a-z0-9_-]/gi, "-")}`;
   const selectedTemplateId = draftStyleTemplateId(selectedDraftStyle);
   const selectedTemplate = selectedTemplateId
     ? replyTemplates.find((template) => template.id === selectedTemplateId)
     : undefined;
   const selectedDraftMode = draftStyleMode(selectedDraftStyle);
   const selectedDraftOption = draftModeOptions.find((option) => option.mode === selectedDraftMode) || draftModeOptions[0];
-  const selectedInstruction = selectedTemplate?.instruction || selectedDraftOption.instruction || "Create a helpful reply";
   const selectedLabel = selectedTemplate?.name || selectedDraftOption.label;
 
   useEffect(() => {
     setPayloadCopied(false);
+  }, [selectedDraftStyle, draft?.id]);
+
+  useEffect(() => {
+    setRegenerateInstruction("");
+    setRegenerateOpen(false);
   }, [selectedDraftStyle, draft?.id]);
 
   useEffect(() => {
@@ -309,17 +331,88 @@ function DraftReplyPanel({
     window.setTimeout(() => setPayloadCopied(false), 1600);
   }
 
-  function regenerateSelectedDraft() {
+  function regenerateSelectedDraft(instruction?: string) {
     if (selectedTemplateId) {
-      onDraftTemplate(selectedTemplateId);
+      onDraftTemplate(selectedTemplateId, instruction);
+      setRegenerateInstruction("");
+      setRegenerateOpen(false);
       return;
     }
-    onDraftMode(selectedDraftMode);
+    onDraftMode(selectedDraftMode, instruction);
+    setRegenerateInstruction("");
+    setRegenerateOpen(false);
+  }
+
+  function resizeDraftPanel(nextHeight: number) {
+    setDraftPanelHeight(clampDraftPanelHeight(nextHeight, window.innerHeight));
+  }
+
+  function startDraftPanelResize(event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = draftPanelHeight;
+    const previousCursor = document.body.style.cursor;
+    const previousUserSelect = document.body.style.userSelect;
+
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+
+    function handlePointerMove(moveEvent: PointerEvent) {
+      setDraftPanelHeight(clampDraftPanelHeight(startHeight + startY - moveEvent.clientY, window.innerHeight));
+    }
+
+    function stopDraftPanelResize() {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousUserSelect;
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", stopDraftPanelResize);
+      window.removeEventListener("pointercancel", stopDraftPanelResize);
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", stopDraftPanelResize);
+    window.addEventListener("pointercancel", stopDraftPanelResize);
+  }
+
+  function handleDraftPanelResizeKey(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      resizeDraftPanel(draftPanelHeight + 24);
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      resizeDraftPanel(draftPanelHeight - 24);
+      return;
+    }
+    if (event.key === "Home") {
+      event.preventDefault();
+      resizeDraftPanel(draftPanelMinHeight);
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      resizeDraftPanel(draftPanelMaxHeight);
+    }
   }
 
   return (
-    <div className="sticky bottom-0 z-10 mt-auto border-t bg-white/95 p-4 shadow-[0_-10px_24px_rgba(15,23,42,0.06)] backdrop-blur">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+    <div
+      className="sticky bottom-0 z-10 mt-auto flex min-h-[220px] shrink-0 flex-col border-t bg-background/95 p-4 shadow-[0_-10px_24px_rgba(15,23,42,0.06)] backdrop-blur"
+      style={{ height: draftPanelHeight }}
+    >
+      <button
+        type="button"
+        aria-label="Resize draft reply panel"
+        className="group absolute inset-x-0 top-0 flex h-3 -translate-y-1/2 cursor-row-resize touch-none items-center justify-center focus-visible:outline-none"
+        title="Resize draft reply panel"
+        onDoubleClick={() => resizeDraftPanel(draftPanelDefaultHeight)}
+        onKeyDown={handleDraftPanelResizeKey}
+        onPointerDown={startDraftPanelResize}
+      >
+        <span className="h-1 w-12 rounded-full bg-border transition group-hover:bg-muted-foreground/40 group-focus-visible:bg-ring" />
+      </button>
+      <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-medium">
           Draft reply
           {isDrafting ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
@@ -380,7 +473,7 @@ function DraftReplyPanel({
         </div>
       </div>
       {draftError ? (
-        <div className="mb-2 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+        <div className="mb-2 flex shrink-0 items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span className="leading-5">
             <span className="font-medium">Draft generation failed. </span>
@@ -392,19 +485,16 @@ function DraftReplyPanel({
         readOnly={!draft}
         value={isDrafting ? "Drafting a reply..." : draft?.draftText || "Choose a reply style, then regenerate a draft."}
         onChange={onUpdateDraft}
-        textareaClassName="max-h-44 min-h-32 leading-6"
+        className="flex min-h-0 flex-1 flex-col"
+        textareaClassName="min-h-0 flex-1 resize-none leading-6"
+        footerClassName="shrink-0"
         leftControls={
-          <>
-            <DraftModeSelect
-              value={selectedDraftStyle}
-              replyTemplates={replyTemplates}
-              disabled={isDrafting}
-              onChange={setSelectedDraftStyle}
-            />
-            <span className="hidden min-w-0 max-w-[240px] truncate text-xs text-muted-foreground sm:block">
-              {selectedInstruction}
-            </span>
-          </>
+          <DraftModeSelect
+            value={selectedDraftStyle}
+            replyTemplates={replyTemplates}
+            disabled={isDrafting}
+            onChange={setSelectedDraftStyle}
+          />
         }
         rightControls={
           <div className="flex items-center gap-1.5">
@@ -420,18 +510,84 @@ function DraftReplyPanel({
             >
               {payloadCopied ? <Check className="h-4 w-4 text-emerald-600" /> : <Bug className="h-4 w-4" />}
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              disabled={isDrafting}
-              className="h-8 w-8"
-              title={`Regenerate ${selectedLabel.toLowerCase()} draft`}
-              aria-label={`Regenerate ${selectedLabel.toLowerCase()} draft`}
-              onClick={regenerateSelectedDraft}
-            >
-              {isDrafting ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
-            </Button>
+            <span className="inline-flex items-center rounded-md shadow-sm">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                disabled={isDrafting}
+                className="h-7 w-7 rounded-r-none bg-card/90 text-muted-foreground hover:bg-muted hover:text-foreground"
+                title={`Regenerate ${selectedLabel.toLowerCase()} draft`}
+                aria-label={`Regenerate ${selectedLabel.toLowerCase()} draft`}
+                onClick={() => regenerateSelectedDraft()}
+              >
+                {isDrafting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bot className="h-3.5 w-3.5" />}
+              </Button>
+              <span className="relative -ml-px inline-flex">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  disabled={isDrafting}
+                  className="h-7 w-7 rounded-l-none bg-card/90 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  title={`Regenerate ${selectedLabel.toLowerCase()} draft options`}
+                  aria-label={`Regenerate ${selectedLabel.toLowerCase()} draft options`}
+                  onClick={() => setRegenerateOpen(true)}
+                >
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </Button>
+                {regenerateOpen ? (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Close regenerate draft options"
+                      className="fixed inset-0 z-40 cursor-default bg-transparent"
+                      onClick={() => setRegenerateOpen(false)}
+                    />
+                    <div className="absolute bottom-full right-0 z-50 mb-2 w-80 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-lg outline-none">
+                      <div className="grid gap-3">
+                        <div className="grid gap-1">
+                          <div className="text-sm font-medium text-foreground">
+                            Regenerate {selectedLabel.toLowerCase()} draft
+                          </div>
+                          <div className="text-xs leading-5 text-muted-foreground">
+                            Add a specific instruction for this regeneration.
+                          </div>
+                        </div>
+                        <Field
+                          label="Prompt"
+                          hint="Leave blank to regenerate with the selected reply style."
+                          className="text-sm"
+                        >
+                          <Textarea
+                            id={regeneratePromptId}
+                            value={regenerateInstruction}
+                            onChange={(event) => setRegenerateInstruction(event.target.value)}
+                            placeholder="Make it shorter, softer, more specific, or avoid mentioning..."
+                            className="min-h-24 resize-none"
+                          />
+                        </Field>
+                        <div className="flex justify-end">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isDrafting}
+                            onClick={() => regenerateSelectedDraft(regenerateInstruction)}
+                          >
+                            {isDrafting ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Bot className="h-3.5 w-3.5" />
+                            )}
+                            Regenerate
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : null}
+              </span>
+            </span>
           </div>
         }
       />
@@ -458,7 +614,6 @@ export function ThreadDetail({
   onCopyUrl,
   onCopy,
   onCopyPayload,
-  onStartAiAnalysis,
   onPrepareReply,
   onOpen,
   onClose,
@@ -507,7 +662,6 @@ export function ThreadDetail({
         <OpportunityAiAnalysisNotice
           opportunity={opportunity}
           className="mb-4"
-          onStartAiAnalysis={onStartAiAnalysis}
         />
 
         <LocalLeadDetailPanel profile={localLeadProfile} />
