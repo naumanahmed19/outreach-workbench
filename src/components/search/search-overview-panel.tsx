@@ -16,7 +16,9 @@ export function SearchOverviewPanel({
   checkCount,
   isSyncing,
   syncDisabled,
+  syncOnStart,
   onSyncSearch,
+  onToggleSyncOnStart,
   onSyncCampaign,
   onEditCampaign,
   onSelectSavedSearch,
@@ -31,7 +33,9 @@ export function SearchOverviewPanel({
   checkCount: number;
   isSyncing?: boolean;
   syncDisabled?: boolean;
+  syncOnStart?: boolean;
   onSyncSearch: () => void;
+  onToggleSyncOnStart: (enabled: boolean) => void;
   onSyncCampaign: () => void;
   onEditCampaign: () => void;
   onSelectSavedSearch: (searchId: string) => void;
@@ -46,7 +50,9 @@ export function SearchOverviewPanel({
         totalCount={totalCount}
         isSyncing={isSyncing}
         syncDisabled={syncDisabled}
+        syncOnStart={syncOnStart}
         onSyncSearch={onSyncSearch}
+        onToggleSyncOnStart={onToggleSyncOnStart}
       />
     );
   }

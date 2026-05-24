@@ -16,11 +16,23 @@ async function runWindowAction(action: "minimize" | "maximize" | "close") {
   if (action === "close") await appWindow.close();
 }
 
+const titlebarInteractiveSelector = "button, input, textarea, select, [data-command-search], [role='listbox'], [role='option']";
+
+function isTitlebarInteractiveTarget(event: MouseEvent<HTMLElement>) {
+  const target = event.target as HTMLElement | null;
+  return Boolean(target?.closest(titlebarInteractiveSelector));
+}
+
 async function startTitlebarDrag(event: MouseEvent<HTMLElement>) {
   if (!isTauriRuntime() || event.button !== 0 || event.detail > 1) return;
-  const target = event.target as HTMLElement;
-  if (target.closest("button, input, textarea, select, [data-command-search], [role='listbox'], [role='option']")) return;
+  if (isTitlebarInteractiveTarget(event)) return;
   await getCurrentWindow().startDragging();
+}
+
+async function toggleTitlebarMaximize(event: MouseEvent<HTMLElement>) {
+  if (!isTauriRuntime() || event.button !== 0) return;
+  if (isTitlebarInteractiveTarget(event)) return;
+  await runWindowAction("maximize");
 }
 
 function commandSearchText(command: AppCommand) {
@@ -162,8 +174,9 @@ export function AppTitleBar({
 
   return (
     <div
-      className="flex h-[42px] shrink-0 items-center justify-between bg-[#eef3f6] px-3 text-xs text-muted-foreground"
+      className="flex h-[42px] shrink-0 select-none items-center justify-between bg-[#eef3f6] px-3 text-xs text-muted-foreground"
       onMouseDown={(event) => void startTitlebarDrag(event)}
+      onDoubleClick={(event) => void toggleTitlebarMaximize(event)}
     >
       {showDesktopChrome ? (
         <>

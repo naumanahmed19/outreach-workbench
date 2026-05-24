@@ -8,6 +8,13 @@ import {
   websiteContextStatusSuffix,
 } from "../lib/campaignHelpers";
 import { mergeCampaignSuggestion, sanitizeCampaignSuggestion } from "../lib/campaignSuggestions";
+import {
+  campaignTextFieldLabel,
+  campaignTextRegenerationKey,
+  campaignTextRegenerationPromptWithInstruction,
+  campaignTextSuggestionPatch,
+  type CampaignTextRegenerationTarget,
+} from "../lib/campaignTextRegeneration";
 import { applyLocalBusinessCampaignDefaults } from "../lib/localBusinessCampaign";
 import { providerActionErrorMessage } from "../lib/providerErrors";
 import { providerLabel } from "../lib/providerLabels";
@@ -26,7 +33,7 @@ import {
   useWorkbenchAppState,
   useWorkbenchUiField,
 } from "../store/workbenchStore";
-import type { AppState, Campaign, CampaignAssistantTask, SearchSource } from "../types";
+import type { AppState, Campaign, CampaignAssistantTask, CampaignSuggestion, SearchSource } from "../types";
 
 function upsertById<T extends { id: string }>(items: T[], next: T) {
   return items.map((item) => (item.id === next.id ? next : item));
@@ -34,6 +41,36 @@ function upsertById<T extends { id: string }>(items: T[], next: T) {
 
 function countLabel(count: number, singular: string, plural = `${singular}s`) {
   return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function primarySourceForCampaign(campaign: Campaign): SearchSource {
+  return campaign.enabledSearchSources[0] || "reddit";
+}
+
+function filterCampaignToSources(campaign: Campaign, sources: SearchSource[]): Campaign {
+  const allowed = new Set(sources);
+  return {
+    ...campaign,
+    enabledSearchSources: sources,
+    sourceTargets: campaign.sourceTargets.filter((target) => allowed.has(target.source)),
+    searchSuggestions: campaign.searchSuggestions.filter((suggestion) => !suggestion.source || allowed.has(suggestion.source)),
+  };
+}
+
+function filterCampaignSuggestionToSources(
+  suggestion: CampaignSuggestion,
+  sources: SearchSource[],
+): CampaignSuggestion {
+  const allowed = new Set(sources);
+  return {
+    ...suggestion,
+    enabledSearchSources: sources,
+    sourceTargets: suggestion.sourceTargets?.filter((target) => allowed.has(target.source)),
+    searchSuggestions: suggestion.searchSuggestions?.filter(
+      (suggestion) => !suggestion.source || allowed.has(suggestion.source),
+    ),
+    targetCommunities: undefined,
+  };
 }
 
 export function useCampaignActions({
@@ -69,6 +106,7 @@ export function useCampaignActions({
   const [, setCampaignAssistantStatus] = useWorkbenchUiField("campaignAssistantStatus");
   const [isFillingCampaign, setIsFillingCampaign] = useWorkbenchUiField("isFillingCampaign");
   const [campaignAssistantTask, setCampaignAssistantTask] = useWorkbenchUiField("campaignAssistantTask");
+  const [, setRegeneratingCampaignTextField] = useWorkbenchUiField("regeneratingCampaignTextField");
   const [generatingSuggestionCampaignId, setGeneratingSuggestionCampaignId] =
     useWorkbenchUiField("generatingSuggestionCampaignId");
   const [, setSearchSuggestionIssue] = useWorkbenchUiField("searchSuggestionIssue");
@@ -215,7 +253,8 @@ export function useCampaignActions({
 
   function startCreateCampaign() {
     const draft = createEmptyCampaign("");
-    setNewCampaignDraft(draft);
+    const sourceLockedDraft = filterCampaignToSources(draft, [primarySourceForCampaign(draft)]);
+    setNewCampaignDraft(sourceLockedDraft);
     setNewCampaignStep("brief");
     setActiveCampaignSection("overview");
     setNewCampaignName("");
@@ -298,8 +337,10 @@ export function useCampaignActions({
     await waitForBrowserPaint();
     try {
       const websiteContext = await readWebsiteContextFromBrief(trimmed, newCampaignDraft.websiteUrl);
+      const lockedSources = [primarySourceForCampaign(newCampaignDraft)];
       const baseCampaign = applyWebsiteContextToCampaign({
         ...newCampaignDraft,
+        enabledSearchSources: lockedSources,
         name: newCampaignDraft.name || newCampaignName || trimmed.split(/\s+/).slice(0, 5).join(" "),
         description: newCampaignDraft.description || newCampaignDescription || trimmed,
       }, websiteContext);
@@ -310,8 +351,14 @@ export function useCampaignActions({
         detail: `Asking ${providerLabel(state.settings.provider)} to prepare the campaign...`,
       });
       await waitForBrowserPaint();
-      const suggestion = sanitizeCampaignSuggestion(await activeLLM.suggestCampaign(enrichedBrief, baseCampaign));
-      const next = applyLocalBusinessCampaignDefaults(mergeCampaignSuggestion(baseCampaign, suggestion), trimmed);
+      const suggestion = filterCampaignSuggestionToSources(
+        sanitizeCampaignSuggestion(await activeLLM.suggestCampaign(enrichedBrief, baseCampaign)),
+        lockedSources,
+      );
+      const next = filterCampaignToSources(
+        applyLocalBusinessCampaignDefaults(mergeCampaignSuggestion(baseCampaign, suggestion), trimmed),
+        lockedSources,
+      );
       setNewCampaignDraft(next);
       setNewCampaignName(next.name);
       setNewCampaignDescription(next.description);
@@ -486,6 +533,64 @@ export function useCampaignActions({
     }
   }
 
+  async function regenerateCampaignText(campaign: Campaign, target: CampaignTextRegenerationTarget, instruction?: string) {
+    if (isFillingCampaign) return;
+    const label = campaignTextFieldLabel(campaign, target);
+    const taskId = startAssistantTask({
+      kind: "campaign_text",
+      campaignId: campaign.id,
+      campaignName: campaign.name,
+      title: `Regenerating ${label}`,
+      detail: `Regenerating ${label} with ${providerLabel(state.settings.provider)}...`,
+      status: "running",
+    });
+    setIsFillingCampaign(true);
+    setRegeneratingCampaignTextField(campaignTextRegenerationKey(campaign.id, target));
+    updateAssistantTask(taskId, { detail: `Regenerating ${label} with ${providerLabel(state.settings.provider)}...` });
+    await waitForBrowserPaint();
+    try {
+      const prompt = campaignTextRegenerationPromptWithInstruction(campaign, target, instruction);
+      const suggestion = sanitizeCampaignSuggestion(await activeLLM.suggestCampaign(prompt, campaign));
+      const patch = campaignTextSuggestionPatch(campaign, target, suggestion, nowIso());
+      if (!patch) {
+        updateAssistantTask(taskId, {
+          detail: `No replacement came back for ${label}. Try adding more campaign context and run it again.`,
+          status: "error",
+        });
+        toast.warning("Nothing regenerated", {
+          description: `No replacement came back for ${label}.`,
+        });
+        return;
+      }
+      const nextCampaign = { ...campaign, ...patch };
+      const isExistingCampaign = state.campaigns.some((item) => item.id === campaign.id);
+      if (!isExistingCampaign && campaign.id === newCampaignDraft.id) {
+        setNewCampaignDraft(nextCampaign);
+        if (typeof patch.description === "string") setNewCampaignDescription(patch.description);
+      } else {
+        updateCampaign(nextCampaign);
+      }
+      updateAssistantTask(taskId, {
+        title: `Regenerated ${label}`,
+        detail: `${label} was updated. Click to review.`,
+        status: "complete",
+      });
+      toast.success("Content regenerated", {
+        description: `${label} was updated.`,
+      });
+    } catch (error) {
+      const message = providerActionErrorMessage(error, state.settings, `regenerating ${label}`);
+      updateAssistantTask(taskId, {
+        detail: `Could not regenerate ${label}: ${message}`,
+        status: "error",
+      });
+      toast.error("Regeneration failed", { description: message });
+    } finally {
+      setIsFillingCampaign(false);
+      setRegeneratingCampaignTextField(undefined);
+    }
+  }
+
   return {
     updateCampaign,
     deleteCampaign,
@@ -497,6 +602,7 @@ export function useCampaignActions({
     submitCreateCampaign,
     fillNewCampaignWithAgent,
     fillCampaignWithAgent,
+    regenerateCampaignText,
     openCampaignAssistantTask,
     generateMoreSearchSuggestions,
     findSourceTargetsWithAgent,

@@ -1,5 +1,6 @@
 import type { AppSettings, Campaign } from "../types";
 import { defaultSearchSources } from "../data/defaults";
+import { defaultOpenAiModel } from "../data/appOptions";
 import { sourceLabels } from "../lib/sourceTargets";
 import { shouldUseGooglePlacesDirectApi } from "../searchSources";
 import type { LLMProvider, SearchProvider } from "./interfaces";
@@ -35,6 +36,8 @@ export function providerSummary(settings: AppSettings, campaign?: Campaign) {
   const llm =
     settings.provider === "codex"
       ? `Codex CLI${settings.llmModel && !settings.llmModel.includes(":") ? ` (${settings.llmModel})` : ""}`
+      : settings.provider === "openai"
+        ? `OpenAI API (${settings.llmModel || defaultOpenAiModel})`
       : settings.provider === "opencode"
         ? `OpenCode (${settings.llmModel || "default"})`
       : settings.provider === "ollama"

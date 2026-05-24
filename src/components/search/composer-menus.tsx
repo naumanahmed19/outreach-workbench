@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Popover as BasePopover } from "@base-ui-components/react/popover";
 import { Bot, Check, ChevronDown, Flag, Search, SlidersHorizontal } from "lucide-react";
 import { Input } from "../ui/input";
-import { fallbackCodexModelOptions, providerOptions, searchDateRangeOptions, searchProviderOptions, searchResultLimitOptions, searchSortOptions, searchSourceOptions } from "../../data/appOptions";
+import { defaultOpenAiModel, fallbackCodexModelOptions, providerOptions, searchDateRangeOptions, searchProviderOptions, searchResultLimitOptions, searchSortOptions, searchSourceOptions } from "../../data/appOptions";
 import { campaignTypeLabel, campaignTypeOptions } from "../../data/campaignTypes";
 import { providerLabel } from "../../lib/providerLabels";
 import { cn } from "../../lib/utils";
@@ -236,7 +236,7 @@ export function ComposerProviderMenu({
                     aria-label="LLM model"
                     value={settings.llmModel}
                     onChange={(event) => onUpdateSettings({ llmModel: event.target.value })}
-                    placeholder={settings.provider === "ollama" ? "llama3.1, qwen3-coder:latest" : "local-model"}
+                    placeholder={settings.provider === "ollama" ? "llama3.1, qwen3-coder:latest" : settings.provider === "openai" ? defaultOpenAiModel : "local-model"}
                     className="h-8 text-xs"
                   />
                   {settings.provider === "opencode" && openCodeStatus ? (

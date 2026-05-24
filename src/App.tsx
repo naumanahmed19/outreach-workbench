@@ -27,7 +27,6 @@ import { useShellActions } from "./hooks/useShellActions";
 import { sanitizeAppState } from "./lib/appState";
 import { copyTextWithFallback } from "./lib/clipboard";
 import { isNewSearchDraftId } from "./lib/searchDrafts";
-import { providerLabel } from "./lib/providerLabels";
 import { createLLMProvider, createSearchProvider } from "./providers/providerFactory";
 import { createStorageProvider } from "./storage";
 import { useWorkbenchAppState, useWorkbenchUiField } from "./store/workbenchStore";
@@ -36,6 +35,7 @@ import { DraftQueueScreen } from "./screens/draft-queue-screen";
 import { GlobalRulesScreen } from "./screens/global-rules-screen";
 import { HistoryScreen } from "./screens/history-screen";
 import { InboxWorkspace } from "./screens/inbox-workspace";
+import { OverviewScreen } from "./screens/overview-screen";
 import { SettingsScreen } from "./screens/settings-screen";
 import type { AppState } from "./types";
 
@@ -52,6 +52,9 @@ export default function App() {
   const [selectedSearchRunId] = useWorkbenchUiField("selectedSearchRunId");
   const [pendingSearchRunDelete, setPendingSearchRunDelete] = useWorkbenchUiField("pendingSearchRunDelete");
   const [pendingCampaignDeleteId, setPendingCampaignDeleteId] = useWorkbenchUiField("pendingCampaignDeleteId");
+  const [pendingArchivedCleanupCampaignId, setPendingArchivedCleanupCampaignId] = useWorkbenchUiField(
+    "pendingArchivedCleanupCampaignId",
+  );
   const selectedSearchRunIdRef = useRef<string>();
   const [resultRiskFilter] = useWorkbenchUiField("resultRiskFilter");
   const [resultStatusFilter] = useWorkbenchUiField("resultStatusFilter");
@@ -68,6 +71,7 @@ export default function App() {
   } = useProviderModels({ loaded, provider: state.settings.provider });
   const [draftingOpportunityCounts] = useWorkbenchUiField("draftingOpportunityCounts");
   const [draftErrors] = useWorkbenchUiField("draftErrors");
+  const [regeneratingCampaignTextField] = useWorkbenchUiField("regeneratingCampaignTextField");
   const [generatingSuggestionCampaignId] = useWorkbenchUiField("generatingSuggestionCampaignId");
   const [searchSuggestionIssue] = useWorkbenchUiField("searchSuggestionIssue");
   const [composerFocusNonce] = useWorkbenchUiField("composerFocusNonce");
@@ -103,7 +107,7 @@ export default function App() {
     cancelCreateCampaign,
     submitCreateCampaign,
     fillNewCampaignWithAgent,
-    fillCampaignWithAgent,
+    regenerateCampaignText,
     openCampaignAssistantTask,
     generateMoreSearchSuggestions,
     findSourceTargetsWithAgent,
@@ -117,8 +121,11 @@ export default function App() {
     reviewOpportunity,
     makeNoLink,
     createDraftMode,
+    createDraftTemplate,
+    draftOpportunities,
     skipOpportunity,
     archiveOpportunity,
+    deleteArchivedCampaignOpportunities,
     openThread,
     copyDraft,
     copyThreadUrl,
@@ -246,11 +253,26 @@ export default function App() {
     pendingCampaignDeleteOpportunityIds,
     pendingCampaignDeleteDraftCount,
     pendingCampaignDeleteHistoryCount,
-  } = useDeleteSummaries({ state, pendingSearchRunDelete, pendingCampaignDeleteId });
+    selectedCampaignArchivedOpportunityCount,
+    pendingArchivedCleanupCampaign,
+    pendingArchivedCleanupOpportunityIds,
+    pendingArchivedCleanupDraftCount,
+    pendingArchivedCleanupSnapshotCount,
+    pendingArchivedCleanupHistoryCount,
+    pendingArchivedCleanupLeadProfileCount,
+  } = useDeleteSummaries({
+    state,
+    pendingSearchRunDelete,
+    pendingCampaignDeleteId,
+    pendingArchivedCleanupCampaignId,
+    selectedCampaignId: selectedCampaign?.id,
+  });
   const {
     handlePromptSubmit,
     retryLatestSearch,
     syncCampaignSavedSearches,
+    syncStartupSavedSearches,
+    toggleSavedSearchSyncOnStart,
     deleteSearchRun,
     confirmDeleteSearchRun,
   } = useSearchActions({
@@ -285,6 +307,7 @@ export default function App() {
     selectCampaign,
     selectSearchRun,
     selectSavedSearch,
+    selectOpportunity,
     runAppCommand,
     deleteHistory,
     clearSelectedCampaignHistory,
@@ -298,6 +321,13 @@ export default function App() {
   });
 
   const appCommands = useAppCommands(state);
+
+  const startupSyncStartedRef = useRef(false);
+  useEffect(() => {
+    if (!loaded || startupSyncStartedRef.current) return;
+    startupSyncStartedRef.current = true;
+    void syncStartupSavedSearches();
+  }, [loaded, syncStartupSavedSearches]);
 
   const appBusy = !loaded;
 
@@ -329,6 +359,22 @@ export default function App() {
         campaignDraftCount={pendingCampaignDeleteDraftCount}
         campaignHistoryCount={pendingCampaignDeleteHistoryCount}
         onConfirmCampaign={confirmDeleteCampaign}
+        archivedCleanupOpen={Boolean(pendingArchivedCleanupCampaignId)}
+        onArchivedCleanupOpenChange={(open) => {
+          if (!open) setPendingArchivedCleanupCampaignId(undefined);
+        }}
+        archivedCleanupCampaignName={pendingArchivedCleanupCampaign?.name}
+        archivedCleanupResultCount={pendingArchivedCleanupOpportunityIds.length}
+        archivedCleanupDraftCount={pendingArchivedCleanupDraftCount}
+        archivedCleanupSnapshotCount={pendingArchivedCleanupSnapshotCount}
+        archivedCleanupHistoryCount={pendingArchivedCleanupHistoryCount}
+        archivedCleanupLeadProfileCount={pendingArchivedCleanupLeadProfileCount}
+        onConfirmArchivedCleanup={() => {
+          if (pendingArchivedCleanupCampaignId) {
+            deleteArchivedCampaignOpportunities(pendingArchivedCleanupCampaignId);
+            setPendingArchivedCleanupCampaignId(undefined);
+          }
+        }}
       />
       <StartAiAnalysisDialog />
       <AppTitleBar commands={appCommands} onSelectCommand={runAppCommand} />
@@ -369,6 +415,7 @@ export default function App() {
                     opportunities={visibleOpportunities}
                     analysisOpportunities={opportunityPool}
                     totalOpportunityCount={opportunityPool.length}
+                    archivedOpportunityCount={selectedCampaignArchivedOpportunityCount}
                     sourceOptions={resultSourceOptions}
                     selectedOpportunity={selectedOpportunity}
                     selectedLocalLeadProfile={selectedLocalLeadProfile}
@@ -392,11 +439,19 @@ export default function App() {
                     onCopyTraceText={copyTextWithFallback}
                     onRetrySearch={retryLatestSearch}
                     onSyncCampaignSearches={syncCampaignSavedSearches}
+                    onRequestArchivedCleanup={() => {
+                      if (selectedCampaign) setPendingArchivedCleanupCampaignId(selectedCampaign.id);
+                    }}
+                    onToggleSavedSearchSyncOnStart={toggleSavedSearchSyncOnStart}
                     onEditCampaign={() => selectedCampaign && startEditCampaign(selectedCampaign.id)}
                     onSelectSavedSearch={selectSavedSearch}
                     onReview={reviewOpportunity}
                     onNoLink={makeNoLink}
                     onDraftMode={createDraftMode}
+                    onDraftTemplate={createDraftTemplate}
+                    onDraftVisible={(options) => {
+                      void draftOpportunities(visibleOpportunities, options);
+                    }}
                     onSkip={skipOpportunity}
                     onArchive={archiveOpportunity}
                     onOpen={openThread}
@@ -414,13 +469,26 @@ export default function App() {
                     }}
                   />
                 ) : null}
+                {view === "overview" ? (
+                  <OverviewScreen
+                    campaigns={state.campaigns}
+                    searchRuns={state.searchRuns}
+                    opportunities={state.opportunities}
+                    drafts={state.drafts}
+                    onSelectCampaign={selectCampaign}
+                    onSelectSearchRun={selectSearchRun}
+                    onSelectOpportunity={selectOpportunity}
+                    onCreateCampaign={startCreateCampaign}
+                    onOpenDrafts={() => navigateView("drafts")}
+                  />
+                ) : null}
                 {view === "campaigns" ? (
                   <CampaignsScreen
                     searchSourceOptions={searchSourceOptions}
-                    providerName={providerLabel(state.settings.provider)}
-                    onFillWithAgent={fillCampaignWithAgent}
                     onFillNewCampaignWithAgent={fillNewCampaignWithAgent}
                     onFindSourceTargets={findSourceTargetsWithAgent}
+                    onRegenerateText={regenerateCampaignText}
+                    regeneratingTextField={regeneratingCampaignTextField}
                     onCreate={startCreateCampaign}
                     onEdit={startEditCampaign}
                     onSelectCampaign={selectCampaign}

@@ -3,6 +3,7 @@ import { isCampaignType } from "../data/campaignTypes";
 import { normalizeWebsiteUrl } from "./campaignIcons";
 import { normalizeFacebookCaptureMode } from "./facebookCapture";
 import { normalizeLocalLeadFilters } from "./localLeadFilters";
+import { sanitizeReplyTemplates } from "./replyTemplates";
 import { mergeSearchSuggestions, sanitizeSearchSuggestions } from "./searchSuggestions";
 import { legacyCommunitiesFromSourceTargets, normalizeCampaignSourceTargets } from "./sourceTargets";
 import { uniqueStrings } from "./utils";
@@ -84,6 +85,7 @@ export function sanitizeCampaignSuggestion(value: unknown): CampaignSuggestion {
     blockedLinks: cleanStringArray(input.blockedLinks),
     tonePreferences: cleanString(input.tonePreferences),
     noLinkFallbackPreference: cleanString(input.noLinkFallbackPreference),
+    replyTemplates: sanitizeReplyTemplates(input.replyTemplates),
     targetCommunities: cleanStringArray(input.targetCommunities),
     campaignCooldowns: cleanString(input.campaignCooldowns),
     searchSuggestions: sanitizeSearchSuggestions(input.searchSuggestions),
@@ -115,6 +117,7 @@ export function mergeCampaignSuggestion(campaign: Campaign, suggestion: Campaign
     blockedLinks: suggestion.blockedLinks ?? campaign.blockedLinks,
     tonePreferences: suggestion.tonePreferences || campaign.tonePreferences,
     noLinkFallbackPreference: suggestion.noLinkFallbackPreference || campaign.noLinkFallbackPreference,
+    replyTemplates: suggestion.replyTemplates?.length ? suggestion.replyTemplates : campaign.replyTemplates,
     sourceTargets,
     targetCommunities: suggestion.targetCommunities ?? legacyCommunitiesFromSourceTargets(sourceTargets),
     campaignCooldowns: suggestion.campaignCooldowns || campaign.campaignCooldowns,

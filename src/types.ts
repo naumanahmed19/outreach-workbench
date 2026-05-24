@@ -36,6 +36,7 @@ export type DraftStatus = "pending" | "approved" | "copied" | "archived";
 
 export type ProviderKind =
   | "codex"
+  | "openai"
   | "opencode"
   | "ollama"
   | "lmstudio"
@@ -63,7 +64,7 @@ export type CampaignType =
   | "content_research"
   | "brand_monitoring"
   | "market_research";
-export type ViewKey = "search" | "campaigns" | "drafts" | "settings";
+export type ViewKey = "overview" | "search" | "campaigns" | "drafts" | "settings";
 export type SettingsSectionKey = "general" | "providers" | "search" | "appearance" | "rules" | "history" | "data" | "about";
 export type ResultSort = "best_fit" | "newest" | "lowest_risk" | "most_active";
 export type ResultRiskFilter = "all" | Opportunity["riskLabel"];
@@ -73,7 +74,7 @@ export type DraftMode = "helpful" | "softer" | "no_link" | "short" | "expert";
 export type CampaignFormTab = "overview" | "search" | "filters" | "reply" | "danger";
 export type CampaignCreateStep = "brief" | "basics" | "search" | "filters" | "reply";
 export type SearchSuggestionKind = "core" | "fresh" | "source";
-export type CampaignAssistantTaskKind = "new_campaign" | "campaign_fill" | "source_targets";
+export type CampaignAssistantTaskKind = "new_campaign" | "campaign_fill" | "campaign_text" | "source_targets";
 export type CampaignAssistantTaskStatus = "running" | "complete" | "error";
 
 export interface CampaignAssistantTask {
@@ -136,6 +137,15 @@ export interface LocalLeadFilters {
   requireLocationMatch: boolean;
 }
 
+export interface CampaignReplyTemplate {
+  id: string;
+  name: string;
+  instruction: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Campaign {
   id: string;
   name: string;
@@ -160,6 +170,7 @@ export interface Campaign {
   blockedLinks: string[];
   tonePreferences: string;
   noLinkFallbackPreference: string;
+  replyTemplates: CampaignReplyTemplate[];
   targetCommunities: string[];
   campaignCooldowns: string;
   searchSuggestions: SearchSuggestion[];
@@ -198,6 +209,7 @@ export interface CampaignSuggestion {
   blockedLinks?: string[];
   tonePreferences?: string;
   noLinkFallbackPreference?: string;
+  replyTemplates?: CampaignReplyTemplate[];
   targetCommunities?: string[];
   campaignCooldowns?: string;
   searchSuggestions?: SearchSuggestion[];
@@ -233,6 +245,7 @@ export interface SearchRun {
   savedSearchId?: string;
   campaignId: string;
   searchSources?: SearchSource[];
+  syncOnStart?: boolean;
   matchedOpportunityKeys?: string[];
   debugTrace?: SearchTraceItem[];
   originalPrompt: string;
@@ -406,6 +419,7 @@ export interface LLMRun {
 
 export interface AppSettings {
   provider: ProviderKind;
+  openAiApiKey: string;
   openAiCompatibleBaseUrl: string;
   openAiCompatibleApiKey: string;
   googlePlacesApiKey: string;

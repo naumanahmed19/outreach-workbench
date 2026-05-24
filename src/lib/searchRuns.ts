@@ -17,6 +17,7 @@ export interface SavedSearchGroup {
   campaignId: string;
   originalPrompt: string;
   searchSources?: SearchRun["searchSources"];
+  syncOnStart: boolean;
   latestRun: SearchRun;
   runs: SearchRun[];
   resultCount: number;
@@ -46,6 +47,7 @@ export function groupSearchRunsBySavedSearch(searchRuns: SearchRun[]) {
         campaignId: latestRun.campaignId,
         originalPrompt: latestRun.originalPrompt,
         searchSources: latestRun.searchSources,
+        syncOnStart: sortedRuns.some((run) => run.syncOnStart === true),
         latestRun,
         runs: sortedRuns,
         resultCount: searchRunResultCount(sortedRuns),

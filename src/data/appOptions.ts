@@ -6,6 +6,7 @@ import {
   FileText,
   History,
   Info,
+  LayoutDashboard,
   MessageSquareText,
   Palette,
   Search,
@@ -57,6 +58,7 @@ export const campaignCreateSteps: Array<{ id: CampaignCreateStep; label: string;
 ];
 
 export const views: Array<{ key: ViewKey; label: string; icon: LucideIcon }> = [
+  { key: "overview", label: "Overview", icon: LayoutDashboard },
   { key: "campaigns", label: "Campaigns", icon: FileText },
   { key: "drafts", label: "Draft Queue", icon: Archive },
 ];
@@ -104,12 +106,15 @@ export const ruleActions: RuleAction[] = [
 
 export const providerOptions: ProviderKind[] = [
   "codex",
+  "openai",
   "opencode",
   "ollama",
   "lmstudio",
   "openai_compatible",
 ];
 
+export const openAiApiBaseUrl = "https://api.openai.com/v1";
+export const defaultOpenAiModel = "gpt-4.1-mini";
 export const fallbackCodexModelOptions = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.2"];
 
 export const searchProviderOptions: SearchProviderKind[] = [

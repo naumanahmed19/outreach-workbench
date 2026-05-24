@@ -36,6 +36,7 @@ Fields:
   "blockedLinks": string[],
   "tonePreferences": string,
   "noLinkFallbackPreference": string,
+  "replyTemplates": array of objects with { "name": string, "instruction": string, "enabled": true },
   "targetCommunities": [],
   "campaignCooldowns": string,
   "searchSuggestions": array of objects with { "query": string, "reason": string, "kind": "core" | "fresh" | "source", "source": "google_places" }
@@ -66,6 +67,7 @@ Business fields:
 - negativeSignals should include "closed permanently", "unrelated category", and "outside target location".
 - excludedThreadPatterns are still supported but should be local lead patterns, not forum/thread patterns.
 - searchSuggestions should be 3 to 6 Places-ready queries, not phrases like "looking for", "recommend", "need help", or subreddit/community names.
+- Use replyTemplates only when the user explicitly asks for reusable campaign outreach styles or templates; otherwise return an empty array.
 
 Generic local-business example:
 - Composer shape: "{business category or profession} in {location}"

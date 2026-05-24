@@ -1,4 +1,5 @@
 import {
+  defaultOpenAiModel,
   fallbackCodexModelOptions,
   providerOptions,
   searchDateRangeOptions,
@@ -9,11 +10,13 @@ import {
 import { defaultCampaignType, isCampaignType } from "../data/campaignTypes";
 import { normalizeFacebookCaptureMode, normalizeOpportunityContentKind } from "./facebookCapture";
 import { normalizeLocalLeadFilters } from "./localLeadFilters";
+import { sanitizeReplyTemplates } from "./replyTemplates";
 import { sanitizeSearchSuggestions } from "./searchSuggestions";
 import type { AppSettings, AppState, ProviderKind, SearchDateRange, SearchProviderKind, SearchSort, SearchTraceItem } from "../types";
 
 export function defaultModelForProvider(provider: ProviderKind) {
   if (provider === "codex") return fallbackCodexModelOptions[0];
+  if (provider === "openai") return defaultOpenAiModel;
   if (provider === "ollama") return "llama3.1";
   if (provider === "opencode") return "opencode/big-pickle";
   return "local-model";
@@ -79,6 +82,7 @@ export function sanitizeSettings(settings: AppSettings, codexModels = fallbackCo
   return {
     ...settings,
     provider,
+    openAiApiKey: typeof settings.openAiApiKey === "string" ? settings.openAiApiKey : "",
     searchProvider,
     llmModel,
     localBusinessDefaultLocation: typeof settings.localBusinessDefaultLocation === "string" ? settings.localBusinessDefaultLocation : "",
@@ -105,6 +109,7 @@ export function sanitizeAppState(state: AppState, codexModels = fallbackCodexMod
       facebookCaptureMode: normalizeFacebookCaptureMode((campaign as { facebookCaptureMode?: unknown }).facebookCaptureMode),
       allowRedditBroadFallback: (campaign as { allowRedditBroadFallback?: unknown }).allowRedditBroadFallback === true,
       localLeadFilters: normalizeLocalLeadFilters(campaign.localLeadFilters),
+      replyTemplates: sanitizeReplyTemplates((campaign as { replyTemplates?: unknown }).replyTemplates),
       searchSuggestions: sanitizeSearchSuggestions(campaign.searchSuggestions || []),
     })),
     opportunities: state.opportunities.map((opportunity) => ({
@@ -124,6 +129,7 @@ export function sanitizeAppState(state: AppState, codexModels = fallbackCodexMod
       return {
         ...run,
         savedSearchId: run.savedSearchId || savedSearchIdsByLegacyKey.get(legacyKey) || run.id,
+        syncOnStart: (run as { syncOnStart?: unknown }).syncOnStart === true,
         debugTrace: sanitizeDebugTrace((run as { debugTrace?: unknown }).debugTrace),
       };
     }),
@@ -145,6 +151,9 @@ export function normalizeSettingsUpdate(
   const normalized: Partial<AppSettings> = { ...next };
 
   if (next.provider) {
+    if (provider !== previousProvider && !next.llmModel && (provider === "openai" || previousProvider === "openai")) {
+      normalized.llmModel = defaultModelForProvider(provider);
+    }
     if (provider === "codex" && !visibleCodexModels.includes(model)) {
       normalized.llmModel = visibleCodexModels[0];
     }

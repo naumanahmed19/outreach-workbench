@@ -1,6 +1,7 @@
 export function providerLabel(value: string) {
   const labels: Record<string, string> = {
     codex: "Codex CLI",
+    openai: "OpenAI API",
     opencode: "OpenCode",
     ollama: "Ollama",
     lmstudio: "LM Studio",

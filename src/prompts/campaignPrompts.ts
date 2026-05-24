@@ -31,6 +31,17 @@ export function campaignSuggestionPrompt(
     return localBusinessCampaignSuggestionPrompt(input, campaign, options);
   }
 
+  const selectedSources = campaign?.enabledSearchSources?.length ? campaign.enabledSearchSources : [];
+  const selectedSourceInstruction = selectedSources.length
+    ? [
+        "Selected source constraint:",
+        `- Current selected source set: ${selectedSources.map((source) => `${source} (${sourceLabels[source]})`).join(", ")}.`,
+        `- This source selection is binding. Return "enabledSearchSources" exactly as ${JSON.stringify(selectedSources)}.`,
+        "- Do not add, infer, or enable other sources even if they might also be relevant.",
+        "- sourceTargets and searchSuggestions with a source must use only the selected source set.",
+      ].join("\n")
+    : "Selected source constraint: none.";
+
   return appendPromptSuffix(`Fill an Outreach Workbench campaign setup form from the user's brief.
 
 Return strict JSON only. No markdown, no comments.
@@ -56,6 +67,7 @@ Fields:
   "blockedLinks": string[],
   "tonePreferences": string,
   "noLinkFallbackPreference": string,
+  "replyTemplates": array of objects with { "name": string, "instruction": string, "enabled": true },
   "targetCommunities": string[],
   "campaignCooldowns": string,
   "searchSuggestions": array of objects with { "query": string, "reason": string, "kind": "core" | "fresh" | "source", "source": optional enabled source }
@@ -72,6 +84,7 @@ Guidelines:
 - For Local Businesses / google_places, set localLeadFilters from the user's intent: preferNoWebsite should be false because website presence is an inbox filter, not search logic; requirePhone when they require phone/callable leads; excludeClosed should usually be true; requireCategoryMatch should be false because category fit is ranked, not hard-filtered; requireLocationMatch only when the user wants strict location matching.
 - Example: if the brief is "dental clinic in Amsterdam" and the source is google_places, output a lead research campaign for finding dental clinics in Amsterdam, with sourceTargets and searchSuggestions like "dental clinics in Amsterdam"; do not turn it into "people living in Amsterdam who need dental care".
 - Prefer practical, helpful, non-promotional outreach.
+- Use replyTemplates only when the user explicitly asks for reusable campaign reply styles or templates; otherwise return an empty array.
 - Keep final posting manual; do not propose automation, mass posting, account rotation, CAPTCHA bypassing, or proxy usage.
 - Negative signals should catch poor-fit threads, rule-sensitive situations, and promotional risk.
 - If the user mentions communities, sources, groups, forums, links, or countries, reflect them in sourceTargets.
@@ -85,11 +98,13 @@ Guidelines:
 - Add 5 to 8 searchSuggestions that the user could save and re-check later. Make them specific, varied, and grounded in the campaign audience, topics, and sourceTargets.
 - Search suggestions should include natural user phrasing for the inferred intent, such as "looking for", "recommend", "how do I", "need help with", "alternative to", or provider-specific phrases when the campaign is explicitly seeking providers.
 - Search suggestion kinds mean: "core" for obvious evergreen searches, "fresh" for latest/new questions, and "source" for community/source-specific searches.
-- If sources are unclear, choose Reddit plus any clearly relevant developer/community source.
+- If sources are unclear and no current campaign source is selected, choose Reddit plus any clearly relevant developer/community source.
 - Choose freshnessWindow based on the campaign: use "day" or "week" for breaking/latest needs, "quarter" for outreach to recent discussions, "year" for evergreen advice, and "all" only for evergreen reference threads.
 - Use oldThreadBehavior "lower_fit_score" by default, "hide" when the user explicitly needs latest posts, "mark_risk_high" for sensitive or fast-changing topics, and "allow_warn" for evergreen templates or examples.
 - Add excludedThreadPatterns for recurring low-intent threads such as "monthly question thread", "weekly discussion", "daily thread", or "megathread" only when they would be poor outreach targets for this campaign.
 - Use empty arrays when the brief gives no allowed or blocked links.
+
+${selectedSourceInstruction}
 
 User brief:
 ${input}

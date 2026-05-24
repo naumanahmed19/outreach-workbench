@@ -11,6 +11,7 @@ import {
   SettingsToggle,
 } from "../components/settings/settings-form";
 import {
+  openAiApiBaseUrl,
   providerOptions,
   searchDateRangeOptions,
   searchResultLimitOptions,
@@ -66,6 +67,7 @@ export function SettingsScreen({
   onImport: () => void;
 }) {
   const section = settingsSections.find((item) => item.key === activeSection) || settingsSections[0];
+  const isOpenAiProvider = settings.provider === "openai";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -129,17 +131,41 @@ export function SettingsScreen({
                   controlClassName="w-full min-w-52 max-w-[420px] justify-between"
                 />
               </SettingsRow>
-              <SettingsRow title="OpenAI-compatible base URL" description="Endpoint for Ollama, LM Studio, or compatible hosted APIs.">
-                <SettingsInput
-                  value={settings.openAiCompatibleBaseUrl}
-                  onChange={(event) => onUpdate({ openAiCompatibleBaseUrl: event.target.value })}
-                />
+              <SettingsRow
+                title={isOpenAiProvider ? "OpenAI API base URL" : "OpenAI-compatible base URL"}
+                description={
+                  isOpenAiProvider
+                    ? "OpenAI requests are sent to the official API endpoint."
+                    : "Endpoint for Ollama, LM Studio, or compatible hosted APIs."
+                }
+              >
+                {isOpenAiProvider ? (
+                  <SettingsInput readOnly value={openAiApiBaseUrl} />
+                ) : (
+                  <SettingsInput
+                    value={settings.openAiCompatibleBaseUrl}
+                    onChange={(event) => onUpdate({ openAiCompatibleBaseUrl: event.target.value })}
+                  />
+                )}
               </SettingsRow>
-              <SettingsRow title="API key" description="Optional for local providers; stored only in this local app state.">
+              <SettingsRow
+                title={isOpenAiProvider ? "OpenAI API key" : "API key"}
+                description={
+                  isOpenAiProvider
+                    ? "Used only for OpenAI API requests from this machine; stored in local app state."
+                    : "Optional for local providers; stored only in this local app state."
+                }
+              >
                 <SettingsInput
                   type="password"
-                  value={settings.openAiCompatibleApiKey}
-                  onChange={(event) => onUpdate({ openAiCompatibleApiKey: event.target.value })}
+                  value={isOpenAiProvider ? settings.openAiApiKey : settings.openAiCompatibleApiKey}
+                  onChange={(event) =>
+                    onUpdate(
+                      isOpenAiProvider
+                        ? { openAiApiKey: event.target.value }
+                        : { openAiCompatibleApiKey: event.target.value },
+                    )
+                  }
                   placeholder="sk-..."
                 />
               </SettingsRow>

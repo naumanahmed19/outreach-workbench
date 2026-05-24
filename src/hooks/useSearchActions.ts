@@ -182,7 +182,11 @@ export function useSearchActions({
   const [, setSelectedOpportunityId] = useWorkbenchUiField("selectedOpportunityId");
 
   function commit(updater: (current: AppState) => AppState) {
-    setState((current) => updater(current));
+    setState((current) => {
+      const next = updater(current);
+      stateRef.current = next;
+      return next;
+    });
   }
 
   function currentRunningSearchViewIds() {
@@ -251,6 +255,7 @@ export function useSearchActions({
       ? selectedSavedSearchForCampaign || latestSavedSearchForCampaign
       : undefined);
     const targetSavedSearchId = savedSearchForRun?.id;
+    const syncOnStart = savedSearchForRun?.syncOnStart === true;
     const sourceScope = validSourceScopeForCampaign(
       options?.searchSources ||
         (isLatestCheck ? savedSearchForRun?.searchSources : undefined) ||
@@ -298,6 +303,7 @@ export function useSearchActions({
       savedSearchId,
       campaignId: campaignForRun.id,
       searchSources: sourceScope,
+      syncOnStart,
       originalPrompt: effectivePrompt,
       enhancedPrompt: "",
       generatedQueries: [],
@@ -305,7 +311,7 @@ export function useSearchActions({
       createdAt: nowIso(),
     };
 
-    if (campaignForRun.id !== currentState.selectedCampaignId) {
+    if (!options?.preserveSelection && campaignForRun.id !== currentState.selectedCampaignId) {
       commit((current) => ({ ...current, selectedCampaignId: campaignForRun.id }));
     }
     setState((current) => {
@@ -322,7 +328,7 @@ export function useSearchActions({
     }
     setSearchViewRunning(runViewId, true);
     if (!options?.preserveSelection) setSearchTraceViewId(runViewId);
-    setSelectedOpportunityId(undefined);
+    if (!options?.preserveSelection) setSelectedOpportunityId(undefined);
     setSearchIssue(runViewId, "");
     setSubmittedPrompt(effectivePrompt);
     resetSearchProgress(runViewId, "Preparing search...");
@@ -408,6 +414,7 @@ export function useSearchActions({
         ...result.searchRun,
         savedSearchId,
         searchSources: sourceScope,
+        syncOnStart,
         matchedOpportunityKeys,
         resultCount: newOpportunities.length,
       };
@@ -571,6 +578,46 @@ export function useSearchActions({
     });
   }
 
+  async function syncStartupSavedSearches() {
+    const currentState = stateRef.current;
+    const runningSearchIds = new Set(currentRunningSearchViewIds());
+    const searchesToSync = currentState.campaigns.flatMap((campaign) =>
+      groupSearchRunsBySavedSearch(currentState.searchRuns.filter((run) => run.campaignId === campaign.id))
+        .filter((savedSearch) => savedSearch.syncOnStart && savedSearch.originalPrompt.trim() && !runningSearchIds.has(savedSearch.id))
+        .map((savedSearch) => ({ campaign, savedSearch })),
+    );
+    if (!searchesToSync.length) return;
+
+    setRunStatus(`Syncing ${searchesToSync.length} saved search${searchesToSync.length === 1 ? "" : "es"} on start...`);
+    toast.info("Startup sync started", {
+      description: `${countLabel(searchesToSync.length, "saved search", "saved searches")} queued.`,
+    });
+    await Promise.all(
+      searchesToSync.map(({ campaign, savedSearch }) => runSearch(savedSearch.originalPrompt, campaign, {
+        preferLatest: true,
+        targetSavedSearchId: savedSearch.id,
+        preserveSelection: true,
+      })),
+    );
+    setRunStatus(`Startup sync checked ${searchesToSync.length} saved search${searchesToSync.length === 1 ? "" : "es"}.`);
+  }
+
+  function toggleSavedSearchSyncOnStart(searchId: string, enabled: boolean) {
+    const currentRuns = stateRef.current.searchRuns;
+    const matchingRuns = currentRuns.filter((run) => searchRunSavedSearchId(run) === searchId);
+    if (!matchingRuns.length) return;
+    commit((current) => ({
+      ...current,
+      searchRuns: current.searchRuns.map((run) =>
+        searchRunSavedSearchId(run) === searchId ? { ...run, syncOnStart: enabled } : run,
+      ),
+    }));
+    const promptLabel = compactPrompt(matchingRuns[0].originalPrompt);
+    toast.success(enabled ? "Sync on start enabled" : "Sync on start disabled", {
+      description: promptLabel,
+    });
+  }
+
   function deleteSearchRun(campaignId: string, runId: string) {
     const run = state.searchRuns.find(
       (item) => item.campaignId === campaignId && (item.id === runId || searchRunSavedSearchId(item) === runId),
@@ -624,6 +671,8 @@ export function useSearchActions({
     handlePromptSubmit,
     retryLatestSearch,
     syncCampaignSavedSearches,
+    syncStartupSavedSearches,
+    toggleSavedSearchSyncOnStart,
     deleteSearchRun,
     confirmDeleteSearchRun,
   };

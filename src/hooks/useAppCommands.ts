@@ -32,6 +32,7 @@ export function useAppCommands(state: Pick<AppState, "campaigns" | "searchRuns">
 
     return [
       { id: "new-campaign", type: "new-campaign", label: "New campaign", description: "Create a campaign setup" },
+      { id: "view:overview", type: "view", label: "Overview", description: "Review work across campaigns", view: "overview" },
       { id: "view:campaigns", type: "view", label: "Campaigns", description: "Browse all campaign setup", view: "campaigns" },
       {
         id: "view:settings",

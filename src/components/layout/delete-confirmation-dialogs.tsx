@@ -25,6 +25,15 @@ export function DeleteConfirmationDialogs({
   campaignDraftCount,
   campaignHistoryCount,
   onConfirmCampaign,
+  archivedCleanupOpen,
+  onArchivedCleanupOpenChange,
+  archivedCleanupCampaignName,
+  archivedCleanupResultCount,
+  archivedCleanupDraftCount,
+  archivedCleanupSnapshotCount,
+  archivedCleanupHistoryCount,
+  archivedCleanupLeadProfileCount,
+  onConfirmArchivedCleanup,
 }: {
   searchRunOpen: boolean;
   onSearchRunOpenChange: (open: boolean) => void;
@@ -40,6 +49,15 @@ export function DeleteConfirmationDialogs({
   campaignDraftCount: number;
   campaignHistoryCount: number;
   onConfirmCampaign: () => void;
+  archivedCleanupOpen: boolean;
+  onArchivedCleanupOpenChange: (open: boolean) => void;
+  archivedCleanupCampaignName?: string;
+  archivedCleanupResultCount: number;
+  archivedCleanupDraftCount: number;
+  archivedCleanupSnapshotCount: number;
+  archivedCleanupHistoryCount: number;
+  archivedCleanupLeadProfileCount: number;
+  onConfirmArchivedCleanup: () => void;
 }) {
   return (
     <>
@@ -82,6 +100,31 @@ export function DeleteConfirmationDialogs({
             <Button variant="destructive" onClick={onConfirmCampaign}>
               <Trash2 className="h-4 w-4" />
               Delete campaign
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={archivedCleanupOpen} onOpenChange={onArchivedCleanupOpenChange}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove archived items?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently remove {archivedCleanupResultCount} archived result
+              {archivedCleanupResultCount === 1 ? "" : "s"} from{" "}
+              {archivedCleanupCampaignName ? `"${archivedCleanupCampaignName}"` : "this campaign"}
+              {archivedCleanupDraftCount ? `, including ${archivedCleanupDraftCount} draft${archivedCleanupDraftCount === 1 ? "" : "s"}` : ""}
+              {archivedCleanupSnapshotCount ? `, ${archivedCleanupSnapshotCount} saved snapshot${archivedCleanupSnapshotCount === 1 ? "" : "s"}` : ""}
+              {archivedCleanupLeadProfileCount ? `, ${archivedCleanupLeadProfileCount} local lead profile${archivedCleanupLeadProfileCount === 1 ? "" : "s"}` : ""}
+              {archivedCleanupHistoryCount ? `, and ${archivedCleanupHistoryCount} history item${archivedCleanupHistoryCount === 1 ? "" : "s"}` : ""}
+              . Saved searches stay, but their archived result matches are cleared.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button variant="destructive" onClick={onConfirmArchivedCleanup}>
+              <Trash2 className="h-4 w-4" />
+              Remove archived
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

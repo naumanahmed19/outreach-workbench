@@ -1,6 +1,6 @@
 import type { CampaignType } from "../types";
 
-export const defaultCampaignType: CampaignType = "support_opportunities";
+export const defaultCampaignType: CampaignType = "lead_research";
 
 export const campaignTypeOptions: Array<{
   id: CampaignType;
@@ -8,14 +8,14 @@ export const campaignTypeOptions: Array<{
   description: string;
 }> = [
   {
-    id: "support_opportunities",
-    label: "Support opportunities",
-    description: "Find people asking questions where a helpful manual reply can solve a problem.",
-  },
-  {
     id: "lead_research",
     label: "Lead research",
     description: "Find accounts, buyers, or teams showing a need for the product or service.",
+  },
+  {
+    id: "support_opportunities",
+    label: "Support opportunities",
+    description: "Find people asking questions where a helpful manual reply can solve a problem.",
   },
   {
     id: "community_engagement",
@@ -44,7 +44,7 @@ export function isCampaignType(value: unknown): value is CampaignType {
 }
 
 export function campaignTypeLabel(value?: CampaignType) {
-  return campaignTypeOptions.find((option) => option.id === value)?.label || "Support opportunities";
+  return campaignTypeOptions.find((option) => option.id === value)?.label || campaignTypeOptions[0].label;
 }
 
 export function campaignTypeDescription(value?: CampaignType) {

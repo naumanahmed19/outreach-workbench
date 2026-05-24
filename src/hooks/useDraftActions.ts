@@ -3,14 +3,17 @@ import { browserProvider, copyTextWithFallback } from "../lib/clipboard";
 import {
   hasLink,
   isLikelyDuplicateWording,
+  opportunityKey,
 } from "../lib/opportunityUtils";
 import { draftProviderErrorMessage } from "../lib/providerErrors";
 import { providerRunPayload } from "../lib/providerRuntime";
+import { findReplyTemplate, replyTemplateInstruction } from "../lib/replyTemplates";
 import { draftReplyPrompt, rewriteDraftPrompt } from "../prompts";
 import { createId, nowIso } from "../lib/utils";
 import type { LLMProvider } from "../providers/interfaces";
 import { useWorkbenchAppState, useWorkbenchUiField } from "../store/workbenchStore";
-import type { AppState, Draft, DraftMode, HistoryItem, Opportunity } from "../types";
+import type { AppState, Campaign, Draft, DraftMode, HistoryItem, Opportunity } from "../types";
+import { toast } from "sonner";
 
 function upsertById<T extends { id: string }>(items: T[], next: T) {
   return items.map((item) => (item.id === next.id ? next : item));
@@ -29,6 +32,17 @@ function addLinkUsageFromDraft(current: AppState, draft: Draft, now: string) {
         ...current.linkUsage,
       ]
     : current.linkUsage;
+}
+
+function campaignWithDraftInstruction(campaign: Campaign, instruction?: string): Campaign {
+  if (!instruction?.trim()) return campaign;
+  return {
+    ...campaign,
+    tonePreferences: [
+      campaign.tonePreferences || "Helpful, concise, and non-promotional.",
+      `Selected reply style:\n${instruction.trim()}`,
+    ].join("\n\n"),
+  };
 }
 
 export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
@@ -98,11 +112,17 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
     try {
       const rewriteContext = { campaign: selectedCampaign, thread: snapshot, rules: state.globalRules };
       let text = "";
-      if (instruction) {
+      if (instruction && existing?.draftText) {
         text = await activeLLM.rewriteDraft(
-          existing?.draftText || (await activeLLM.draftReply(snapshot, selectedCampaign, state.globalRules)),
+          existing.draftText,
           instruction,
           rewriteContext,
+        );
+      } else if (instruction) {
+        text = await activeLLM.draftReply(
+          snapshot,
+          campaignWithDraftInstruction(selectedCampaign, instruction),
+          state.globalRules,
         );
       } else if (existing?.draftText && !options?.forceFresh) {
         text = existing.draftText;
@@ -179,6 +199,17 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
     await ensureDraft(opportunity, draftModeInstruction(mode), { forceFresh: mode === "helpful" });
   }
 
+  async function createDraftTemplate(opportunity: Opportunity, templateId: string) {
+    if (!selectedCampaign) return;
+    const template = findReplyTemplate(selectedCampaign, templateId);
+    if (!template) {
+      updateDraftError(opportunity.id, "This campaign reply template is no longer available.");
+      return;
+    }
+    setSelectedOpportunityId(opportunity.id);
+    await ensureDraft(opportunity, replyTemplateInstruction(template), { forceFresh: true });
+  }
+
   function skipOpportunity(opportunity: Opportunity) {
     const now = nowIso();
     commit((current) => ({
@@ -212,6 +243,105 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
       action: "archived",
     });
     if (selectedOpportunityId === opportunity.id) setSelectedOpportunityId(undefined);
+  }
+
+  async function draftOpportunities(
+    opportunities: Opportunity[],
+    options?: {
+      minFitScore?: number;
+    },
+  ) {
+    const candidates = opportunities
+      .filter((opportunity) => opportunity.status !== "archived")
+      .filter((opportunity) => options?.minFitScore === undefined || opportunity.fitScore > options.minFitScore);
+
+    if (!candidates.length) {
+      toast.info("No matching opportunities", {
+        description:
+          options?.minFitScore === undefined
+            ? "There are no visible results to draft."
+            : `No visible results have a fit score greater than ${options.minFitScore}.`,
+      });
+      return;
+    }
+
+    toast.info("Drafting replies", {
+      description:
+        options?.minFitScore === undefined
+          ? `${candidates.length} visible result${candidates.length === 1 ? "" : "s"} queued.`
+          : `${candidates.length} visible result${
+              candidates.length === 1 ? "" : "s"
+            } with score greater than ${options.minFitScore} queued.`,
+    });
+
+    let draftedCount = 0;
+    for (const opportunity of candidates) {
+      const draft = await ensureDraft(opportunity);
+      if (draft) draftedCount += 1;
+    }
+
+    const failedCount = candidates.length - draftedCount;
+    const notify = failedCount ? toast.warning : toast.success;
+    notify("Bulk draft complete", {
+      description: failedCount
+        ? `${draftedCount} ready, ${failedCount} need attention.`
+        : `${draftedCount} draft${draftedCount === 1 ? "" : "s"} ready.`,
+    });
+  }
+
+  function deleteArchivedCampaignOpportunities(campaignId: string) {
+    const archivedOpportunities = state.opportunities.filter(
+      (opportunity) => opportunity.campaignId === campaignId && opportunity.status === "archived",
+    );
+    if (!archivedOpportunities.length) return;
+
+    const deletedOpportunityIds = new Set(archivedOpportunities.map((opportunity) => opportunity.id));
+    const deletedOpportunityKeys = new Set(archivedOpportunities.map((opportunity) => opportunityKey(opportunity)));
+    const deletedRunCounts = new Map<string, number>();
+    for (const opportunity of archivedOpportunities) {
+      deletedRunCounts.set(opportunity.searchRunId, (deletedRunCounts.get(opportunity.searchRunId) || 0) + 1);
+    }
+
+    commit((current) => ({
+      ...current,
+      searchRuns: current.searchRuns.map((run) => {
+        if (run.campaignId !== campaignId) return run;
+        const removedFromRun = deletedRunCounts.get(run.id) || 0;
+        const matchedOpportunityKeys = run.matchedOpportunityKeys?.filter((key) => !deletedOpportunityKeys.has(key));
+        if (!removedFromRun && matchedOpportunityKeys === run.matchedOpportunityKeys) return run;
+        return {
+          ...run,
+          matchedOpportunityKeys,
+          resultCount: Math.max(0, run.resultCount - removedFromRun),
+        };
+      }),
+      opportunities: current.opportunities.filter((opportunity) => !deletedOpportunityIds.has(opportunity.id)),
+      localLeadProfiles: current.localLeadProfiles.filter((profile) => !deletedOpportunityIds.has(profile.opportunityId)),
+      threadSnapshots: current.threadSnapshots.filter((snapshot) => !deletedOpportunityIds.has(snapshot.opportunityId)),
+      drafts: current.drafts.filter((draft) => !deletedOpportunityIds.has(draft.opportunityId)),
+      history: current.history.filter(
+        (item) => !item.opportunityId || !deletedOpportunityIds.has(item.opportunityId),
+      ),
+    }));
+
+    setDraftingOpportunityCounts((current) => {
+      const next = { ...current };
+      for (const opportunityId of deletedOpportunityIds) delete next[opportunityId];
+      return next;
+    });
+    setDraftErrors((current) => {
+      const next = { ...current };
+      for (const opportunityId of deletedOpportunityIds) delete next[opportunityId];
+      return next;
+    });
+    if (selectedOpportunityId && deletedOpportunityIds.has(selectedOpportunityId)) {
+      setSelectedOpportunityId(undefined);
+    }
+    toast.success("Archived items removed", {
+      description: `${archivedOpportunities.length} archived result${
+        archivedOpportunities.length === 1 ? "" : "s"
+      } removed from this campaign.`,
+    });
   }
 
   async function openThread(opportunity: Opportunity) {
@@ -278,12 +408,13 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
     });
   }
 
-  async function copyDraftPayload(opportunity: Opportunity, mode: DraftMode) {
+  async function copyDraftPayload(opportunity: Opportunity, mode: DraftMode, templateId?: string) {
     if (!selectedCampaign) return;
     const snapshot = state.threadSnapshots.find((item) => item.opportunityId === opportunity.id);
     if (!snapshot) return;
 
-    const instruction = draftModeInstruction(mode);
+    const template = templateId ? findReplyTemplate(selectedCampaign, templateId) : undefined;
+    const instruction = template ? replyTemplateInstruction(template) : draftModeInstruction(mode);
     const includeToolGuard = state.settings.provider === "opencode";
     const existingDraft = state.drafts.find((item) => item.opportunityId === opportunity.id);
     const prompt =
@@ -294,7 +425,12 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
             { campaign: selectedCampaign, thread: snapshot, rules: state.globalRules },
             { includeToolGuard },
           )
-        : draftReplyPrompt(snapshot, selectedCampaign, state.globalRules, { includeToolGuard });
+        : draftReplyPrompt(
+            snapshot,
+            campaignWithDraftInstruction(selectedCampaign, instruction),
+            state.globalRules,
+            { includeToolGuard },
+          );
 
     await copyTextWithFallback(JSON.stringify(providerRunPayload(state.settings, prompt), null, 2));
   }
@@ -396,8 +532,11 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
     reviewOpportunity,
     makeNoLink,
     createDraftMode,
+    createDraftTemplate,
+    draftOpportunities,
     skipOpportunity,
     archiveOpportunity,
+    deleteArchivedCampaignOpportunities,
     openThread,
     copyDraft,
     copyThreadUrl,

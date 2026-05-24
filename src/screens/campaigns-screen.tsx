@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Check, ChevronRight, Loader2, Pencil, Plus, Search, SendHorizontal, Trash2 } from "lucide-react";
-import { Badge } from "../components/ui/badge";
+import { Check, ChevronRight, Loader2, Plus, Search, SendHorizontal, Trash2 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { Textarea } from "../components/ui/textarea";
-import { CampaignIconAvatar, CampaignIconField } from "../components/campaign/campaign-icon";
+import { AiTextarea } from "../components/campaign/ai-textarea";
+import { CampaignEmptyWelcome } from "../components/campaign/campaign-empty-welcome";
+import { CampaignIconField } from "../components/campaign/campaign-icon";
+import { CampaignRow } from "../components/campaign/campaign-row";
 import { CampaignSourceSelect } from "../components/campaign/campaign-source-select";
 import { LocalLeadFilterControls } from "../components/campaign/local-lead-filter-controls";
 import { WorkbenchComposer } from "../components/composer/workbench-composer";
@@ -16,11 +17,28 @@ import { SettingsInput, SettingsPanel, SettingsRow, SettingsSelect } from "../co
 import { campaignCreateSteps, campaignFormTabs, campaignFreshnessOptions, facebookCaptureModeOptions, oldThreadBehaviorOptions, sourceTargetFieldMeta } from "../data/appOptions";
 import { campaignTypeDescription, campaignTypeLabel, campaignTypeOptions } from "../data/campaignTypes";
 import { isLocalBusinessOnlyCampaign } from "../lib/localBusinessCampaign";
+import {
+  campaignTextRegenerationKey,
+  type CampaignTextFieldKey,
+  type CampaignTextRegenerationTarget,
+} from "../lib/campaignTextRegeneration";
+import { createReplyTemplate } from "../lib/replyTemplates";
 import { groupSearchRunsBySavedSearch, searchRunLabel as formatSearchRunLabel } from "../lib/searchRuns";
 import { cn, formatLines, parseLines } from "../lib/utils";
 import { legacyCommunitiesFromSourceTargets, replaceSourceTargets, sourceLabels, sourceTargetDisplayValue, sourceTargetLabels, sourceTargetsForSource, targetsFromLines } from "../lib/sourceTargets";
 import { useWorkbenchStore, useWorkbenchUiField } from "../store/workbenchStore";
-import type { Campaign, CampaignCreateStep, CampaignFormTab, CampaignFreshnessWindow, CampaignType, FacebookCaptureMode, OldThreadBehavior, SearchRun, SearchSource } from "../types";
+import type {
+  Campaign,
+  CampaignCreateStep,
+  CampaignFormTab,
+  CampaignFreshnessWindow,
+  CampaignReplyTemplate,
+  CampaignType,
+  FacebookCaptureMode,
+  OldThreadBehavior,
+  SearchRun,
+  SearchSource,
+} from "../types";
 
 function campaignSectionLabel(label: string, id: CampaignCreateStep | CampaignFormTab, localBusinessOnly: boolean) {
   if (!localBusinessOnly) return label;
@@ -32,10 +50,10 @@ function campaignSectionLabel(label: string, id: CampaignCreateStep | CampaignFo
 
 export function CampaignsScreen({
   searchSourceOptions,
-  providerName,
-  onFillWithAgent,
   onFillNewCampaignWithAgent,
   onFindSourceTargets,
+  onRegenerateText,
+  regeneratingTextField,
   onCreate,
   onEdit,
   onSelectCampaign,
@@ -47,10 +65,10 @@ export function CampaignsScreen({
   onDelete,
 }: {
   searchSourceOptions: Array<{ id: SearchSource; label: string }>;
-  providerName: string;
-  onFillWithAgent: (campaign: Campaign, brief: string) => void;
   onFillNewCampaignWithAgent: (brief: string) => void;
   onFindSourceTargets: (campaign: Campaign, source: SearchSource, extraContext?: string) => void;
+  onRegenerateText: (campaign: Campaign, target: CampaignTextRegenerationTarget, instruction?: string) => void;
+  regeneratingTextField?: string;
   onCreate: () => void;
   onEdit: (campaignId: string) => void;
   onSelectCampaign: (campaignId: string) => void;
@@ -111,12 +129,14 @@ export function CampaignsScreen({
         brief={assistantBrief}
         status={assistantStatus}
         isAssistantRunning={isAssistantRunning}
+        regeneratingTextField={regeneratingTextField}
         onStep={onNewCampaignStep}
         onCampaign={onNewCampaignDraft}
         onName={onNewCampaignName}
         onDescription={onNewCampaignDescription}
         onBrief={onAssistantBriefChange}
         onFillAll={onFillNewCampaignWithAgent}
+        onRegenerateText={onRegenerateText}
         onSubmit={onSubmitCreate}
         onCancel={onCancelCreate}
       />
@@ -131,7 +151,6 @@ export function CampaignsScreen({
         searchSourceOptions={searchSourceOptions}
         onCreate={onCreate}
         onEdit={onEdit}
-        onSelectCampaign={onSelectCampaign}
         onStartSearch={onStartSearch}
         onSelectSearchRun={onSelectSearchRun}
       />
@@ -171,15 +190,12 @@ export function CampaignsScreen({
               campaign={selected}
               activeSection={activeSection}
               searchSourceOptions={searchSourceOptions}
-              assistantBrief={assistantBrief}
-              assistantStatus={assistantStatus}
               isAssistantRunning={isAssistantRunning}
               sourceTargetAssistantSource={sourceTargetAssistantSource}
-              providerName={providerName}
-              onAssistantBriefChange={onAssistantBriefChange}
+              regeneratingTextField={regeneratingTextField}
               onSectionChange={onSectionChange}
-              onFillWithAgent={onFillWithAgent}
               onFindSourceTargets={onFindSourceTargets}
+              onRegenerateText={onRegenerateText}
               onUpdate={onUpdate}
               onDelete={onDelete}
             />
@@ -198,7 +214,6 @@ function CampaignListScreen({
   searchSourceOptions,
   onCreate,
   onEdit,
-  onSelectCampaign,
   onStartSearch,
   onSelectSearchRun,
 }: {
@@ -207,7 +222,6 @@ function CampaignListScreen({
   searchSourceOptions: Array<{ id: SearchSource; label: string }>;
   onCreate: () => void;
   onEdit: (campaignId: string) => void;
-  onSelectCampaign: (campaignId: string) => void;
   onStartSearch: (campaignId: string) => void;
   onSelectSearchRun: (campaignId: string, runId: string) => void;
 }) {
@@ -223,36 +237,49 @@ function CampaignListScreen({
     return grouped;
   }, [campaigns, searchRuns]);
   const savedSearchCount = Array.from(savedSearchesByCampaign.values()).reduce((total, searches) => total + searches.length, 0);
+  const [expandedCampaignIds, setExpandedCampaignIds] = useState<Set<string>>(() => new Set());
+  function toggleCampaignSearches(campaignId: string) {
+    setExpandedCampaignIds((current) => {
+      const next = new Set(current);
+      if (next.has(campaignId)) next.delete(campaignId);
+      else next.add(campaignId);
+      return next;
+    });
+  }
+
+  if (!campaigns.length) {
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-white">
+        <CampaignEmptyWelcome onCreateCampaign={onCreate} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
-      <SectionHeader
-        title="Campaigns"
-        description="Browse and manage campaign setup, sources, filters, and reply style."
-        meta={
-          <>
-            <span>{campaigns.length} campaign{campaigns.length === 1 ? "" : "s"}</span>
-            <span aria-hidden="true">·</span>
-            <span>{activeCount} active</span>
-            <span aria-hidden="true">·</span>
-            <span>{savedSearchCount} saved search{savedSearchCount === 1 ? "" : "es"}</span>
-          </>
-        }
-        action={
-          <Button onClick={onCreate}>
-            <Plus className="h-4 w-4" />
-            New campaign
-          </Button>
-        }
-      />
-      <main className="scrollbar-soft min-h-0 flex-1 overflow-y-auto px-5 py-8">
-        <div className="mx-auto grid w-full min-w-0 max-w-[900px] gap-7">
-          <section className="space-y-4">
-            <h2 className="text-sm font-semibold">All campaigns</h2>
-            <div className="overflow-hidden rounded-md bg-card">
-              {campaigns.length ? (
-                <div className="grid gap-4 p-4">
-                {campaigns.map((campaign) => {
+      <main className="scrollbar-soft min-h-0 flex-1 overflow-y-auto px-5 py-8 lg:p-[100px]">
+        <div className="mx-auto grid w-full min-w-0 max-w-[980px] gap-7">
+          <section className="grid gap-4">
+            <div className="border-b pb-3">
+              <div className="flex min-w-0 items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold">All campaigns</h2>
+                </div>
+                <Button onClick={onCreate} className="shrink-0">
+                  <Plus className="h-4 w-4" />
+                  New campaign
+                </Button>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <span>{campaigns.length} campaign{campaigns.length === 1 ? "" : "s"}</span>
+                <span aria-hidden="true">·</span>
+                <span>{activeCount} active</span>
+                <span aria-hidden="true">·</span>
+                <span>{savedSearchCount} saved search{savedSearchCount === 1 ? "" : "es"}</span>
+              </div>
+            </div>
+            <div className="grid gap-x-10 md:grid-cols-2">
+              {campaigns.map((campaign) => {
                 const enabledSources = campaign.enabledSearchSources?.length
                   ? campaign.enabledSearchSources
                   : searchSourceOptions.map((source) => source.id);
@@ -260,98 +287,81 @@ function CampaignListScreen({
                   .filter((source) => enabledSources.includes(source.id))
                   .map((source) => source.label)
                   .join(", ");
-                const targetCount = sourceTargetLabels(campaign).length;
                 const campaignSavedSearches = savedSearchesByCampaign.get(campaign.id) || [];
                 const runCount = campaignSavedSearches.length;
+                const isExpanded = expandedCampaignIds.has(campaign.id);
 
                 return (
-                  <div key={campaign.id} className="min-w-0 overflow-hidden rounded-md border bg-card">
-                    <div className="grid min-h-16 min-w-0 gap-4 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
+                  <CampaignRow
+                    key={campaign.id}
+                    campaign={campaign}
+                    onSelect={() => onEdit(campaign.id)}
+                    meta={
+                      <>
+                        <span>{campaignTypeLabel(campaign.type)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {enabledSources.length} source{enabledSources.length === 1 ? "" : "s"}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>{campaign.enabled ? "active" : "off"}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {runCount} saved search{runCount === 1 ? "" : "es"}
+                        </span>
+                      </>
+                    }
+                    sourceSummary={sourceLabels}
+                    action={
                       <button
-                      type="button"
-                      className="flex min-w-0 max-w-full items-start gap-3 overflow-hidden rounded-md text-left outline-none transition hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={() => onSelectCampaign(campaign.id)}
-                    >
-                      <CampaignIconAvatar campaign={campaign} size="md" />
-                      <span className="grid min-w-0 flex-1 gap-1 overflow-hidden">
-                        <span className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden">
-                          <span className="min-w-0 truncate text-sm font-semibold">{campaign.name}</span>
-                          <Badge tone={campaign.enabled ? "success" : "muted"} className="shrink-0">
-                            {campaign.enabled ? "Active" : "Off"}
-                          </Badge>
-                        </span>
-                        <span className="line-clamp-2 max-w-full break-words text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]">
-                          {campaign.description || "No description yet."}
-                        </span>
-                        <span className="flex min-w-0 max-w-full flex-wrap gap-x-2 gap-y-1 overflow-hidden text-xs text-muted-foreground">
-                          <span>{campaignTypeLabel(campaign.type)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {enabledSources.length} source{enabledSources.length === 1 ? "" : "s"}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {targetCount} target{targetCount === 1 ? "" : "s"}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {runCount} saved search{runCount === 1 ? "" : "es"}
-                          </span>
-                          {sourceLabels ? (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="min-w-0 max-w-full truncate sm:max-w-80">{sourceLabels}</span>
-                            </>
-                          ) : null}
-                        </span>
-                      </span>
-                    </button>
-                      <div className="flex w-full min-w-0 shrink-0 items-center justify-start gap-2 sm:w-auto sm:justify-end">
-                      <Button type="button" variant="outline" size="sm" onClick={() => onStartSearch(campaign.id)}>
-                        <Search className="h-4 w-4" />
-                        Search
-                      </Button>
-                      <Button type="button" variant="outline" size="sm" onClick={() => onEdit(campaign.id)}>
-                        <Pencil className="h-4 w-4" />
-                        Edit
-                      </Button>
-                      </div>
-                    </div>
-                    {campaignSavedSearches.length ? (
-                      <div className="mx-4 mb-4 min-w-0 overflow-hidden rounded-md border bg-muted/20 sm:ml-16">
-                        {campaignSavedSearches.map((savedSearch, index) => (
-                          <button
-                            key={savedSearch.id}
-                            type="button"
-                            title={`${formatSearchRunLabel(savedSearch.latestRun)} - ${savedSearch.runs.length} check${savedSearch.runs.length === 1 ? "" : "s"}`}
-                            className="grid min-h-10 w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2 border-b px-4 py-3 text-left text-sm transition last:border-b-0 hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => onSelectSearchRun(campaign.id, savedSearch.id)}
-                          >
-                            <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                            <span className="min-w-0 flex-1 truncate">
-                              <span className="font-medium text-foreground">{index === 0 ? "Latest: " : ""}</span>
-                              {savedSearch.originalPrompt || "Campaign search"}
-                            </span>
-                            <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
-                              {savedSearch.resultCount} result{savedSearch.resultCount === 1 ? "" : "s"}
-                            </span>
-                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                          </button>
-                        ))}
+                        type="button"
+                        className={cn(
+                          "mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          isExpanded && "bg-muted text-foreground",
+                        )}
+                        aria-label={isExpanded ? `Hide searches for ${campaign.name}` : `Show searches for ${campaign.name}`}
+                        title={isExpanded ? "Hide saved searches" : "Show saved searches"}
+                        onClick={() => toggleCampaignSearches(campaign.id)}
+                      >
+                        {isExpanded ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                      </button>
+                    }
+                  >
+                    {isExpanded ? (
+                      <div className="ml-[52px] mt-3 grid gap-1 border-l pl-3">
+                        {campaignSavedSearches.length ? (
+                          campaignSavedSearches.map((savedSearch, index) => (
+                            <button
+                              key={savedSearch.id}
+                              type="button"
+                              title={`${formatSearchRunLabel(savedSearch.latestRun)} - ${savedSearch.runs.length} check${savedSearch.runs.length === 1 ? "" : "s"}`}
+                              className="grid min-h-9 w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() => onSelectSearchRun(campaign.id, savedSearch.id)}
+                            >
+                              <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              <span className="min-w-0 flex-1 truncate">
+                                <span className="font-medium text-foreground">{index === 0 ? "Latest: " : ""}</span>
+                                {savedSearch.originalPrompt || "Campaign search"}
+                              </span>
+                              <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+                                {savedSearch.resultCount} result{savedSearch.resultCount === 1 ? "" : "s"}
+                              </span>
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            </button>
+                          ))
+                        ) : (
+                          <div className="flex min-w-0 items-center justify-between gap-3 rounded-md px-2 py-2 text-sm text-muted-foreground">
+                            <span className="min-w-0 truncate">No saved searches yet.</span>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => onStartSearch(campaign.id)}>
+                              Start search
+                            </Button>
+                          </div>
+                        )}
                       </div>
                     ) : null}
-                  </div>
+                  </CampaignRow>
                 );
               })}
-                </div>
-              ) : (
-                <SettingsRow title="No campaigns yet" description="Create your first campaign to define sources, filters, and reply style.">
-                  <Button onClick={onCreate}>
-                    <Plus className="h-4 w-4" />
-                    New campaign
-                  </Button>
-                </SettingsRow>
-              )}
             </div>
           </section>
         </div>
@@ -370,12 +380,14 @@ function CampaignCreatePanel({
   brief,
   status,
   isAssistantRunning,
+  regeneratingTextField,
   onStep,
   onCampaign,
   onName,
   onDescription,
   onBrief,
   onFillAll,
+  onRegenerateText,
   onSubmit,
   onCancel,
 }: {
@@ -388,12 +400,14 @@ function CampaignCreatePanel({
   brief: string;
   status: string;
   isAssistantRunning: boolean;
+  regeneratingTextField?: string;
   onStep: (step: CampaignCreateStep) => void;
   onCampaign: (campaign: Campaign) => void;
   onName: (value: string) => void;
   onDescription: (value: string) => void;
   onBrief: (value: string) => void;
   onFillAll: (brief: string) => void;
+  onRegenerateText: (campaign: Campaign, target: CampaignTextRegenerationTarget, instruction?: string) => void;
   onSubmit: () => void;
   onCancel: () => void;
 }) {
@@ -552,8 +566,10 @@ function CampaignCreatePanel({
                 description={description}
                 nameError={Boolean(error)}
                 isAssistantRunning={isAssistantRunning}
+                regeneratingTextField={regeneratingTextField}
                 onNameChange={onName}
                 onDescriptionChange={onDescription}
+                onRegenerateText={onRegenerateText}
                 onPatch={patch}
               />
             ) : null}
@@ -568,11 +584,23 @@ function CampaignCreatePanel({
             ) : null}
 
             {step === "filters" ? (
-              <CampaignFiltersSection campaign={campaign} onPatch={patch} />
+              <CampaignFiltersSection
+                campaign={campaign}
+                isAssistantRunning={isAssistantRunning}
+                regeneratingTextField={regeneratingTextField}
+                onRegenerateText={onRegenerateText}
+                onPatch={patch}
+              />
             ) : null}
 
             {step === "reply" ? (
-              <CampaignReplySection campaign={campaign} onPatch={patch} />
+              <CampaignReplySection
+                campaign={campaign}
+                isAssistantRunning={isAssistantRunning}
+                regeneratingTextField={regeneratingTextField}
+                onRegenerateText={onRegenerateText}
+                onPatch={patch}
+              />
             ) : null}
           </div>
         )}
@@ -610,35 +638,19 @@ function SourceTargetPromptTextarea({
 }) {
   return (
     <div className="grid gap-1.5">
-      <div
-        className={cn(
-          "relative",
-          !enabled && "opacity-60",
-        )}
-      >
-        <Textarea
-          aria-label={label}
-          className={cn("max-h-44 min-h-28", onFindTargets && "pb-12 pr-14")}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={placeholder}
-          disabled={!enabled}
-        />
-        {onFindTargets ? (
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            aria-label={`Find ${sourceLabels[source]} targets with AI`}
-            title={`Ask AI to find relevant ${sourceLabels[source]} targets for this campaign`}
-            className="absolute bottom-2 right-2 h-8 w-8 rounded-full"
-            disabled={isAssistantRunning || !enabled}
-            onClick={() => onFindTargets(value)}
-          >
-            {isFinding ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bot className="h-3.5 w-3.5" />}
-          </Button>
-        ) : null}
-      </div>
+      <AiTextarea
+        aria-label={label}
+        containerClassName={!enabled ? "opacity-60" : undefined}
+        className="max-h-64 min-h-48"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        disabled={!enabled}
+        regenerateLabel={`Find ${sourceLabels[source]} targets with Copilot`}
+        isRegenerating={isFinding}
+        regenerateDisabled={isAssistantRunning || !enabled}
+        onRegenerate={onFindTargets ? (instruction) => onFindTargets([value, instruction].filter(Boolean).join("\n\n")) : undefined}
+      />
       {showMeta ? (
         <div className="flex min-w-0 items-center gap-2 px-1 text-xs text-muted-foreground">
           <span className="text-xs text-muted-foreground">
@@ -656,12 +668,22 @@ function LineListTextarea({
   values,
   onValuesChange,
   className,
+  containerClassName,
   placeholder,
+  regenerateLabel,
+  isRegenerating,
+  regenerateDisabled,
+  onRegenerate,
 }: {
   values: string[];
   onValuesChange: (values: string[]) => void;
   className?: string;
+  containerClassName?: string;
   placeholder?: string;
+  regenerateLabel?: string;
+  isRegenerating?: boolean;
+  regenerateDisabled?: boolean;
+  onRegenerate?: (instruction?: string) => void;
 }) {
   const formatted = formatLines(values);
   const [draft, setDraft] = useState(formatted);
@@ -672,10 +694,15 @@ function LineListTextarea({
   }, [formatted, isFocused]);
 
   return (
-    <Textarea
+    <AiTextarea
+      containerClassName={containerClassName}
       className={className}
       value={draft}
       placeholder={placeholder}
+      regenerateLabel={regenerateLabel}
+      isRegenerating={isRegenerating}
+      regenerateDisabled={regenerateDisabled}
+      onRegenerate={onRegenerate}
       onFocus={() => setIsFocused(true)}
       onBlur={() => {
         setIsFocused(false);
@@ -696,8 +723,10 @@ function CampaignBasicsSection({
   description,
   nameError,
   isAssistantRunning,
+  regeneratingTextField,
   onNameChange,
   onDescriptionChange,
+  onRegenerateText,
   onPatch,
 }: {
   title: string;
@@ -706,8 +735,10 @@ function CampaignBasicsSection({
   description: string;
   nameError?: boolean;
   isAssistantRunning: boolean;
+  regeneratingTextField?: string;
   onNameChange: (value: string) => void;
   onDescriptionChange: (value: string) => void;
+  onRegenerateText?: (campaign: Campaign, target: CampaignTextRegenerationTarget, instruction?: string) => void;
   onPatch: (changes: Partial<Campaign>) => void;
 }) {
   const localBusinessOnly = isLocalBusinessOnlyCampaign(campaign);
@@ -720,6 +751,8 @@ function CampaignBasicsSection({
   const descriptionHelp = localBusinessOnly
     ? "Short summary of the local business leads to find and why they fit."
     : "Short summary shown in campaign lists and search context.";
+  const descriptionTarget = { field: "description" } satisfies CampaignTextRegenerationTarget;
+  const descriptionRegenerating = regeneratingTextField === campaignTextRegenerationKey(campaign.id, descriptionTarget);
 
   return (
     <SettingsPanel title={title}>
@@ -757,10 +790,14 @@ function CampaignBasicsSection({
         />
       </SettingsRow>
       <SettingsRow title={descriptionLabel} description={descriptionHelp}>
-        <Textarea
+        <AiTextarea
           value={description}
           onChange={(event) => onDescriptionChange(event.target.value)}
-          className="min-h-20 w-full sm:w-[420px]"
+          className="min-h-48 w-full sm:w-[420px]"
+          regenerateLabel={`Regenerate ${descriptionLabel.toLowerCase()}`}
+          isRegenerating={descriptionRegenerating}
+          regenerateDisabled={isAssistantRunning}
+          onRegenerate={onRegenerateText ? (instruction) => onRegenerateText(campaign, descriptionTarget, instruction) : undefined}
         />
       </SettingsRow>
     </SettingsPanel>
@@ -1000,9 +1037,15 @@ function CampaignSearchSection({
 
 function CampaignFiltersSection({
   campaign,
+  isAssistantRunning = false,
+  regeneratingTextField,
+  onRegenerateText,
   onPatch,
 }: {
   campaign: Campaign;
+  isAssistantRunning?: boolean;
+  regeneratingTextField?: string;
+  onRegenerateText?: (campaign: Campaign, target: CampaignTextRegenerationTarget, instruction?: string) => void;
   onPatch: (changes: Partial<Campaign>) => void;
 }) {
   const localBusinessOnly = isLocalBusinessOnlyCampaign(campaign);
@@ -1020,6 +1063,15 @@ function CampaignFiltersSection({
   const blockedLinksDescription = localBusinessOnly
     ? "Domains or URLs this campaign should avoid in outreach drafts."
     : "Domains or URLs this campaign should avoid.";
+  const regenerateProps = (field: CampaignTextFieldKey, label: string) => {
+    const target = { field } satisfies CampaignTextRegenerationTarget;
+    return {
+      regenerateLabel: `Regenerate ${label.toLowerCase()}`,
+      isRegenerating: regeneratingTextField === campaignTextRegenerationKey(campaign.id, target),
+      regenerateDisabled: isAssistantRunning,
+      onRegenerate: onRegenerateText ? (instruction?: string) => onRegenerateText(campaign, target, instruction) : undefined,
+    };
+  };
 
   return (
     <SettingsPanel title="Filters">
@@ -1037,21 +1089,24 @@ function CampaignFiltersSection({
             <LineListTextarea
               values={campaign.targetTopics}
               onValuesChange={(targetTopics) => onPatch({ targetTopics })}
-              className="min-h-24 w-full sm:w-[420px]"
+              className="min-h-48 w-full sm:w-[420px]"
+              {...regenerateProps("targetTopics", "target topics")}
             />
           </SettingsRow>
           <SettingsRow title="Positive signals" description="Words or phrases that make a result a better fit.">
             <LineListTextarea
               values={campaign.positiveSignals}
               onValuesChange={(positiveSignals) => onPatch({ positiveSignals })}
-              className="min-h-24 w-full sm:w-[420px]"
+              className="min-h-48 w-full sm:w-[420px]"
+              {...regenerateProps("positiveSignals", "positive signals")}
             />
           </SettingsRow>
           <SettingsRow title="Negative signals" description="Words or phrases that should lower confidence.">
             <LineListTextarea
               values={campaign.negativeSignals}
               onValuesChange={(negativeSignals) => onPatch({ negativeSignals })}
-              className="min-h-24 w-full sm:w-[420px]"
+              className="min-h-48 w-full sm:w-[420px]"
+              {...regenerateProps("negativeSignals", "negative signals")}
             />
           </SettingsRow>
         </>
@@ -1061,10 +1116,11 @@ function CampaignFiltersSection({
         description={exclusionDescription}
       >
         <LineListTextarea
-          className="min-h-28 w-full sm:w-[420px]"
+          className="min-h-48 w-full sm:w-[420px]"
           values={campaign.excludedThreadPatterns}
           onValuesChange={(excludedThreadPatterns) => onPatch({ excludedThreadPatterns })}
           placeholder={exclusionPlaceholder}
+          {...regenerateProps("excludedThreadPatterns", exclusionTitle)}
         />
       </SettingsRow>
       {localBusinessOnly ? null : (
@@ -1073,14 +1129,16 @@ function CampaignFiltersSection({
             <LineListTextarea
               values={campaign.allowedLinks}
               onValuesChange={(allowedLinks) => onPatch({ allowedLinks })}
-              className="min-h-24 w-full sm:w-[420px]"
+              className="min-h-48 w-full sm:w-[420px]"
+              {...regenerateProps("allowedLinks", allowedLinksTitle)}
             />
           </SettingsRow>
           <SettingsRow title="Blocked links" description={blockedLinksDescription}>
             <LineListTextarea
               values={campaign.blockedLinks}
               onValuesChange={(blockedLinks) => onPatch({ blockedLinks })}
-              className="min-h-24 w-full sm:w-[420px]"
+              className="min-h-48 w-full sm:w-[420px]"
+              {...regenerateProps("blockedLinks", "blocked links")}
             />
           </SettingsRow>
         </>
@@ -1091,9 +1149,15 @@ function CampaignFiltersSection({
 
 function CampaignReplySection({
   campaign,
+  isAssistantRunning = false,
+  regeneratingTextField,
+  onRegenerateText,
   onPatch,
 }: {
   campaign: Campaign;
+  isAssistantRunning?: boolean;
+  regeneratingTextField?: string;
+  onRegenerateText?: (campaign: Campaign, target: CampaignTextRegenerationTarget, instruction?: string) => void;
   onPatch: (changes: Partial<Campaign>) => void;
 }) {
   const localBusinessOnly = isLocalBusinessOnlyCampaign(campaign);
@@ -1110,28 +1174,115 @@ function CampaignReplySection({
   const limitsDescription = localBusinessOnly
     ? "Timing, repetition, and manual-contact limits for local business outreach."
     : "Timing and repetition limits for outreach.";
+  const replyTemplates = campaign.replyTemplates || [];
+  const regenerateProps = (field: CampaignTextFieldKey, label: string, templateId?: string) => {
+    const target = { field, templateId } satisfies CampaignTextRegenerationTarget;
+    return {
+      regenerateLabel: `Regenerate ${label.toLowerCase()}`,
+      isRegenerating: regeneratingTextField === campaignTextRegenerationKey(campaign.id, target),
+      regenerateDisabled: isAssistantRunning,
+      onRegenerate: onRegenerateText ? (instruction?: string) => onRegenerateText(campaign, target, instruction) : undefined,
+    };
+  };
+
+  function updateTemplate(templateId: string, changes: Partial<CampaignReplyTemplate>) {
+    const now = new Date().toISOString();
+    onPatch({
+      replyTemplates: replyTemplates.map((template) =>
+        template.id === templateId ? { ...template, ...changes, updatedAt: now } : template,
+      ),
+    });
+  }
+
+  function addTemplate() {
+    onPatch({
+      replyTemplates: [
+        ...replyTemplates,
+        createReplyTemplate("New template", "Describe the reply angle, structure, and constraints for this campaign."),
+      ],
+    });
+  }
+
+  function removeTemplate(templateId: string) {
+    onPatch({
+      replyTemplates: replyTemplates.filter((template) => template.id !== templateId),
+    });
+  }
 
   return (
     <SettingsPanel title={panelTitle}>
       <SettingsRow title={toneTitle} description={toneDescription}>
-        <Textarea
+        <AiTextarea
           value={campaign.tonePreferences}
           onChange={(event) => onPatch({ tonePreferences: event.target.value })}
-          className="min-h-24 w-full sm:w-[420px]"
+          className="min-h-48 w-full sm:w-[420px]"
+          {...regenerateProps("tonePreferences", toneTitle)}
         />
       </SettingsRow>
+      <SettingsRow
+        title="Reply templates"
+        description="Campaign-specific styles that appear in the draft reply picker."
+      >
+        <div className="grid w-full gap-3 sm:w-[560px]">
+          {replyTemplates.length ? (
+            replyTemplates.map((template) => (
+              <div key={template.id} className="grid gap-3 rounded-md border bg-white p-3">
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
+                  <SettingsInput
+                    value={template.name}
+                    onChange={(event) => updateTemplate(template.id, { name: event.target.value })}
+                    placeholder="Template name"
+                  />
+                  <Switch
+                    checked={template.enabled}
+                    onCheckedChange={(enabled) => updateTemplate(template.id, { enabled })}
+                    label={template.enabled ? "Enabled" : "Disabled"}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    title="Delete template"
+                    aria-label="Delete template"
+                    onClick={() => removeTemplate(template.id)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+                <AiTextarea
+                  value={template.instruction}
+                  onChange={(event) => updateTemplate(template.id, { instruction: event.target.value })}
+                  placeholder="Tell the draft writer how this template should shape the reply."
+                  className="min-h-48"
+                  {...regenerateProps("replyTemplateInstruction", `${template.name} template`, template.id)}
+                />
+              </div>
+            ))
+          ) : (
+            <div className="rounded-md border border-dashed bg-muted/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
+              No campaign templates yet.
+            </div>
+          )}
+          <Button type="button" variant="outline" onClick={addTemplate} className="justify-self-start">
+            <Plus className="h-4 w-4" />
+            Add template
+          </Button>
+        </div>
+      </SettingsRow>
       <SettingsRow title={fallbackTitle} description={fallbackDescription}>
-        <Textarea
+        <AiTextarea
           value={campaign.noLinkFallbackPreference}
           onChange={(event) => onPatch({ noLinkFallbackPreference: event.target.value })}
-          className="min-h-24 w-full sm:w-[420px]"
+          className="min-h-48 w-full sm:w-[420px]"
+          {...regenerateProps("noLinkFallbackPreference", fallbackTitle)}
         />
       </SettingsRow>
       <SettingsRow title={limitsTitle} description={limitsDescription}>
-        <Textarea
+        <AiTextarea
           value={campaign.campaignCooldowns}
           onChange={(event) => onPatch({ campaignCooldowns: event.target.value })}
-          className="min-h-24 w-full sm:w-[420px]"
+          className="min-h-48 w-full sm:w-[420px]"
+          {...regenerateProps("campaignCooldowns", limitsTitle)}
         />
       </SettingsRow>
     </SettingsPanel>
@@ -1142,44 +1293,29 @@ function CampaignForm({
   campaign,
   activeSection,
   searchSourceOptions,
-  assistantBrief,
-  assistantStatus,
   isAssistantRunning,
   sourceTargetAssistantSource,
-  providerName,
-  onAssistantBriefChange,
+  regeneratingTextField,
   onSectionChange,
-  onFillWithAgent,
   onFindSourceTargets,
+  onRegenerateText,
   onUpdate,
   onDelete,
 }: {
   campaign: Campaign;
   activeSection: CampaignFormTab;
   searchSourceOptions: Array<{ id: SearchSource; label: string }>;
-  assistantBrief: string;
-  assistantStatus: string;
   isAssistantRunning: boolean;
   sourceTargetAssistantSource?: SearchSource;
-  providerName: string;
-  onAssistantBriefChange: (value: string) => void;
+  regeneratingTextField?: string;
   onSectionChange: (section: CampaignFormTab) => void;
-  onFillWithAgent: (campaign: Campaign, brief: string) => void;
   onFindSourceTargets: (campaign: Campaign, source: SearchSource, extraContext?: string) => void;
+  onRegenerateText: (campaign: Campaign, target: CampaignTextRegenerationTarget, instruction?: string) => void;
   onUpdate: (campaign: Campaign) => void;
   onDelete: (id: string) => void;
 }) {
   const patch = (changes: Partial<Campaign>) => onUpdate({ ...campaign, ...changes });
   const localBusinessOnly = isLocalBusinessOnlyCampaign(campaign);
-  const aiSetupTitle = localBusinessOnly ? "AI lead setup" : "AI setup";
-  const providerDescription = localBusinessOnly
-    ? "Provider used to fill local business lead details from a brief."
-    : "Provider used to fill campaign details from a brief.";
-  const assistantBriefTitle = localBusinessOnly ? "Lead brief" : "Brief";
-  const assistantPlaceholder = localBusinessOnly
-    ? "Describe the business category, location, and fit signals..."
-    : "Describe what this campaign should find...";
-  const assistantButtonLabel = localBusinessOnly ? "Fill lead setup" : "Fill with AI";
   return (
     <Tabs
       value={activeSection}
@@ -1203,8 +1339,10 @@ function CampaignForm({
             name={campaign.name}
             description={campaign.description}
             isAssistantRunning={isAssistantRunning}
+            regeneratingTextField={regeneratingTextField}
             onNameChange={(name) => patch({ name })}
             onDescriptionChange={(description) => patch({ description })}
+            onRegenerateText={onRegenerateText}
             onPatch={patch}
           />
         </TabsContent>
@@ -1221,42 +1359,24 @@ function CampaignForm({
         </TabsContent>
 
         <TabsContent value="filters" className="m-0">
-          <CampaignFiltersSection campaign={campaign} onPatch={patch} />
+          <CampaignFiltersSection
+            campaign={campaign}
+            isAssistantRunning={isAssistantRunning}
+            regeneratingTextField={regeneratingTextField}
+            onRegenerateText={onRegenerateText}
+            onPatch={patch}
+          />
         </TabsContent>
 
         <TabsContent value="reply" className="m-0">
-          <CampaignReplySection campaign={campaign} onPatch={patch} />
-        </TabsContent>
-
-      <SettingsPanel title={aiSetupTitle}>
-        <SettingsRow title="Provider" description={providerDescription}>
-          <Badge tone="muted">{providerName}</Badge>
-        </SettingsRow>
-        <SettingsRow title={assistantBriefTitle} description={assistantStatus}>
-        <form
-          className="grid w-full gap-3 sm:w-[420px]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onFillWithAgent(campaign, assistantBrief);
-          }}
-        >
-          <WorkbenchComposer
-              value={assistantBrief}
-            onChange={onAssistantBriefChange}
-              placeholder={assistantPlaceholder}
-              disabled={isAssistantRunning}
-            textareaClassName="min-h-20"
-            footerClassName="justify-end"
-            rightControls={
-              <Button type="submit" disabled={!assistantBrief.trim() || isAssistantRunning}>
-                {isAssistantRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}
-                {isAssistantRunning ? "Filling..." : assistantButtonLabel}
-              </Button>
-            }
+          <CampaignReplySection
+            campaign={campaign}
+            isAssistantRunning={isAssistantRunning}
+            regeneratingTextField={regeneratingTextField}
+            onRegenerateText={onRegenerateText}
+            onPatch={patch}
           />
-        </form>
-        </SettingsRow>
-      </SettingsPanel>
+        </TabsContent>
 
         <TabsContent value="danger" className="m-0">
           <SettingsPanel title="Danger zone">

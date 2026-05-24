@@ -12,12 +12,13 @@ import {
   SendHorizontal,
   X,
 } from "lucide-react";
-import { draftModeLabel, draftModeOptions } from "../../data/draftModes";
-import type { Draft, DraftMode, LocalLeadProfile, Opportunity } from "../../types";
+import { draftModeOptions } from "../../data/draftModes";
+import type { CampaignReplyTemplate, Draft, DraftMode, LocalLeadProfile, Opportunity } from "../../types";
 import { WorkbenchComposer } from "../composer/workbench-composer";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Select } from "../ui/select";
+import { OpportunityAiAnalysisNotice } from "./opportunity-ai-analysis-notice";
 import { analysisStatusDescription, OpportunityAnalysisBadge, RiskBadge } from "./opportunity-badges";
 import { OpportunityContentKindIcon } from "./opportunity-content-kind-icon";
 import { LocalLeadDetailPanel } from "./local-lead-detail-panel";
@@ -34,13 +35,16 @@ type ThreadDetailProps = {
   urlSeen: boolean;
   duplicateWording: boolean;
   linkUsedToday: boolean;
+  replyTemplates: CampaignReplyTemplate[];
   onDraftMode: (mode: DraftMode) => void;
+  onDraftTemplate: (templateId: string) => void;
   onApprove: () => void;
   onUpdateDraft: (draftText: string) => void;
   onManualPosted: () => void;
   onCopyUrl: () => void;
   onCopy: () => void;
-  onCopyPayload: (mode: DraftMode) => void | Promise<void>;
+  onCopyPayload: (mode: DraftMode, templateId?: string) => void | Promise<void>;
+  onStartAiAnalysis?: (opportunity: Opportunity) => void;
   onPrepareReply: () => void;
   onOpen: () => void;
   onClose: () => void;
@@ -194,14 +198,26 @@ function OpportunityContext({ opportunity, content }: { opportunity: Opportunity
   );
 }
 
+type DraftStyleValue = `mode:${DraftMode}` | `template:${string}`;
+
+function draftStyleMode(value: DraftStyleValue): DraftMode {
+  return value.startsWith("mode:") ? (value.slice(5) as DraftMode) : "helpful";
+}
+
+function draftStyleTemplateId(value: DraftStyleValue) {
+  return value.startsWith("template:") ? value.slice(9) : undefined;
+}
+
 function DraftModeSelect({
   value,
+  replyTemplates,
   disabled,
   onChange,
 }: {
-  value: DraftMode;
+  value: DraftStyleValue;
+  replyTemplates: CampaignReplyTemplate[];
   disabled: boolean;
-  onChange: (mode: DraftMode) => void;
+  onChange: (style: DraftStyleValue) => void;
 }) {
   return (
     <span className="flex items-center gap-1.5">
@@ -210,14 +226,25 @@ function DraftModeSelect({
         aria-label="Draft reply style"
         value={value}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.value as DraftMode)}
-        className="h-8 w-[136px] min-w-0 border-0 bg-transparent px-1.5 text-xs shadow-none"
+        onChange={(event) => onChange(event.target.value as DraftStyleValue)}
+        className="h-8 w-[176px] min-w-0 border-0 bg-transparent px-1.5 text-xs shadow-none"
       >
-        {draftModeOptions.map((option) => (
-          <option key={option.mode} value={option.mode}>
-            {option.label}
-          </option>
-        ))}
+        <optgroup label="Built-in">
+          {draftModeOptions.map((option) => (
+            <option key={option.mode} value={`mode:${option.mode}`}>
+              {option.label}
+            </option>
+          ))}
+        </optgroup>
+        {replyTemplates.length ? (
+          <optgroup label="Campaign templates">
+            {replyTemplates.map((template) => (
+              <option key={template.id} value={`template:${template.id}`}>
+                {template.name}
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
       </Select>
     </span>
   );
@@ -227,7 +254,9 @@ function DraftReplyPanel({
   draft,
   isDrafting,
   draftError,
+  replyTemplates,
   onDraftMode,
+  onDraftTemplate,
   onApprove,
   onUpdateDraft,
   onManualPosted,
@@ -242,7 +271,9 @@ function DraftReplyPanel({
   | "draft"
   | "isDrafting"
   | "draftError"
+  | "replyTemplates"
   | "onDraftMode"
+  | "onDraftTemplate"
   | "onApprove"
   | "onUpdateDraft"
   | "onManualPosted"
@@ -253,20 +284,37 @@ function DraftReplyPanel({
   | "onOpen"
   | "openLabel"
 >) {
-  const [selectedDraftMode, setSelectedDraftMode] = useState<DraftMode>("helpful");
+  const [selectedDraftStyle, setSelectedDraftStyle] = useState<DraftStyleValue>("mode:helpful");
   const [payloadCopied, setPayloadCopied] = useState(false);
+  const selectedTemplateId = draftStyleTemplateId(selectedDraftStyle);
+  const selectedTemplate = selectedTemplateId
+    ? replyTemplates.find((template) => template.id === selectedTemplateId)
+    : undefined;
+  const selectedDraftMode = draftStyleMode(selectedDraftStyle);
   const selectedDraftOption = draftModeOptions.find((option) => option.mode === selectedDraftMode) || draftModeOptions[0];
-  const canCopyPayload = selectedDraftMode === "helpful" || Boolean(draft?.draftText);
+  const selectedInstruction = selectedTemplate?.instruction || selectedDraftOption.instruction || "Create a helpful reply";
+  const selectedLabel = selectedTemplate?.name || selectedDraftOption.label;
 
   useEffect(() => {
     setPayloadCopied(false);
-  }, [selectedDraftMode, draft?.id]);
+  }, [selectedDraftStyle, draft?.id]);
+
+  useEffect(() => {
+    if (selectedTemplateId && !selectedTemplate) setSelectedDraftStyle("mode:helpful");
+  }, [selectedTemplateId, selectedTemplate]);
 
   async function copySelectedPayload() {
-    if (!canCopyPayload) return;
-    await onCopyPayload(selectedDraftMode);
+    await onCopyPayload(selectedDraftMode, selectedTemplateId);
     setPayloadCopied(true);
     window.setTimeout(() => setPayloadCopied(false), 1600);
+  }
+
+  function regenerateSelectedDraft() {
+    if (selectedTemplateId) {
+      onDraftTemplate(selectedTemplateId);
+      return;
+    }
+    onDraftMode(selectedDraftMode);
   }
 
   return (
@@ -347,9 +395,14 @@ function DraftReplyPanel({
         textareaClassName="max-h-44 min-h-32 leading-6"
         leftControls={
           <>
-            <DraftModeSelect value={selectedDraftMode} disabled={isDrafting} onChange={setSelectedDraftMode} />
+            <DraftModeSelect
+              value={selectedDraftStyle}
+              replyTemplates={replyTemplates}
+              disabled={isDrafting}
+              onChange={setSelectedDraftStyle}
+            />
             <span className="hidden min-w-0 max-w-[240px] truncate text-xs text-muted-foreground sm:block">
-              {selectedDraftOption.instruction || "Create a helpful reply"}
+              {selectedInstruction}
             </span>
           </>
         }
@@ -359,9 +412,9 @@ function DraftReplyPanel({
               type="button"
               variant="ghost"
               size="icon"
-              disabled={isDrafting || !canCopyPayload}
+              disabled={isDrafting}
               className="h-8 w-8"
-              title={canCopyPayload ? "Copy LLM payload" : "Generate a draft before copying this rewrite payload"}
+              title="Copy LLM payload"
               aria-label="Copy LLM payload"
               onClick={copySelectedPayload}
             >
@@ -373,9 +426,9 @@ function DraftReplyPanel({
               size="icon"
               disabled={isDrafting}
               className="h-8 w-8"
-              title={`Regenerate ${draftModeLabel(selectedDraftMode).toLowerCase()} draft`}
-              aria-label={`Regenerate ${draftModeLabel(selectedDraftMode).toLowerCase()} draft`}
-              onClick={() => onDraftMode(selectedDraftMode)}
+              title={`Regenerate ${selectedLabel.toLowerCase()} draft`}
+              aria-label={`Regenerate ${selectedLabel.toLowerCase()} draft`}
+              onClick={regenerateSelectedDraft}
             >
               {isDrafting ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
             </Button>
@@ -396,13 +449,16 @@ export function ThreadDetail({
   urlSeen,
   duplicateWording,
   linkUsedToday,
+  replyTemplates,
   onDraftMode,
+  onDraftTemplate,
   onApprove,
   onUpdateDraft,
   onManualPosted,
   onCopyUrl,
   onCopy,
   onCopyPayload,
+  onStartAiAnalysis,
   onPrepareReply,
   onOpen,
   onClose,
@@ -448,6 +504,12 @@ export function ThreadDetail({
           linkUsedToday={linkUsedToday}
         />
 
+        <OpportunityAiAnalysisNotice
+          opportunity={opportunity}
+          className="mb-4"
+          onStartAiAnalysis={onStartAiAnalysis}
+        />
+
         <LocalLeadDetailPanel profile={localLeadProfile} />
 
         <OpportunityContext opportunity={opportunity} content={content} />
@@ -457,7 +519,9 @@ export function ThreadDetail({
         draft={draft}
         isDrafting={isDrafting}
         draftError={draftError}
+        replyTemplates={replyTemplates}
         onDraftMode={onDraftMode}
+        onDraftTemplate={onDraftTemplate}
         onApprove={onApprove}
         onUpdateDraft={onUpdateDraft}
         onManualPosted={onManualPosted}

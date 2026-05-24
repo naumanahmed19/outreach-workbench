@@ -49,7 +49,9 @@ export function SavedSearchOverview({
   totalCount,
   isSyncing,
   syncDisabled,
+  syncOnStart,
   onSyncSearch,
+  onToggleSyncOnStart,
 }: {
   campaign?: Campaign;
   latestRun?: SearchRun;
@@ -58,7 +60,9 @@ export function SavedSearchOverview({
   totalCount: number;
   isSyncing?: boolean;
   syncDisabled?: boolean;
+  syncOnStart?: boolean;
   onSyncSearch: () => void;
+  onToggleSyncOnStart: (enabled: boolean) => void;
 }) {
   const prompt = latestRun?.originalPrompt.trim() || savedSearch?.originalPrompt || "Saved search";
   const queries = uniqueLimited(latestRun?.generatedQueries || [], 8);
@@ -77,18 +81,35 @@ export function SavedSearchOverview({
               </p>
             </div>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="shrink-0"
-            onClick={onSyncSearch}
-            disabled={syncDisabled || isSyncing || !latestRun?.originalPrompt}
-            title="Check this saved search and add only new thread URLs to this search inbox."
-          >
-            {isSyncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCcw className="h-3.5 w-3.5" />}
-            {isSyncing ? "Syncing" : "Sync this"}
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className={cn(
+                "shrink-0",
+                syncOnStart && "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
+              )}
+              onClick={() => onToggleSyncOnStart(!syncOnStart)}
+              disabled={!savedSearch}
+              title={syncOnStart ? "Disable checking this saved search when the app starts." : "Check this saved search when the app starts."}
+            >
+              <CalendarClock className="h-3.5 w-3.5" />
+              {syncOnStart ? "Start on" : "Sync on start"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="shrink-0"
+              onClick={onSyncSearch}
+              disabled={syncDisabled || isSyncing || !latestRun?.originalPrompt}
+              title="Check this saved search and add only new thread URLs to this search inbox."
+            >
+              {isSyncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCcw className="h-3.5 w-3.5" />}
+              {isSyncing ? "Syncing" : "Sync this"}
+            </Button>
+          </div>
         </div>
       </div>
 

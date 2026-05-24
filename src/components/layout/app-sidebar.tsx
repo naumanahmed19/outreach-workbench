@@ -209,18 +209,30 @@ function CampaignAssistantTaskButton({
 }
 
 function CampaignAnalysisBadge({ indicator }: { indicator: CampaignAnalysisIndicator }) {
-  const title = indicator.analyzingCount
-    ? `${indicator.analyzingCount} analyzing${indicator.pendingCount ? `, ${indicator.pendingCount} queued` : ""}`
-    : `${indicator.pendingCount} queued`;
+  const titleParts = [
+    indicator.analyzingCount ? `${indicator.analyzingCount} analyzing` : "",
+    indicator.pendingCount ? `${indicator.pendingCount} queued` : "",
+    indicator.failedCount ? `${indicator.failedCount} failed` : "",
+  ].filter(Boolean);
+  const title = titleParts.join(", ");
+  const hasFailures = indicator.failedCount > 0;
 
   return (
     <span
-      className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-1.5 text-[11px] font-medium text-violet-700"
+      className={cn(
+        "inline-flex h-5 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium",
+        hasFailures
+          ? "border-red-200 bg-red-50 text-red-700"
+          : "border-violet-200 bg-violet-50 text-violet-700",
+      )}
       title={`AI analysis: ${title}`}
       aria-label={`AI analysis: ${title}`}
     >
-      <AssistantTaskIndicator status="running" className="h-3 w-3 bg-transparent text-violet-700" />
-      <span className="tabular-nums">{indicator.activeCount}</span>
+      <AssistantTaskIndicator
+        status={hasFailures ? "error" : "running"}
+        className={cn("h-3 w-3 bg-transparent", hasFailures ? "text-red-700" : "text-violet-700")}
+      />
+      <span className="tabular-nums">{indicator.attentionCount}</span>
     </span>
   );
 }
@@ -501,7 +513,7 @@ export function AppSidebar({
                         {campaignAssistantForRow ? (
                           <AssistantTaskIndicator status={campaignAssistantForRow.status} />
                         ) : null}
-                        {campaignAnalysisIndicator?.activeCount ? (
+                        {campaignAnalysisIndicator?.attentionCount ? (
                           <CampaignAnalysisBadge indicator={campaignAnalysisIndicator} />
                         ) : null}
                         {!campaign.enabled ? <Badge tone="muted">Off</Badge> : null}

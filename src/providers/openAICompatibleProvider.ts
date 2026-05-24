@@ -1,5 +1,6 @@
 import type { LLMProvider } from "./interfaces";
 import type { AppSettings, Campaign, GlobalRule, OpportunityScore, OpportunityScoreContext, SearchResult, ThreadSnapshot } from "../types";
+import { defaultOpenAiModel, openAiApiBaseUrl } from "../data/appOptions";
 import { sanitizeCampaignSuggestion } from "../lib/campaignSuggestions";
 import { normalizeOpportunityScore } from "../lib/opportunityScoring";
 import { sanitizeSearchSuggestions } from "../lib/searchSuggestions";
@@ -73,11 +74,20 @@ function fallbackQueries(input: string, campaign: Campaign): string[] {
 }
 
 function providerDefaults(settings: AppSettings) {
+  if (settings.provider === "openai") {
+    return {
+      baseUrl: openAiApiBaseUrl,
+      model: settings.llmModel || defaultOpenAiModel,
+      apiKey: settings.openAiApiKey || settings.openAiCompatibleApiKey,
+      requiresApiKey: true,
+    };
+  }
   if (settings.provider === "ollama") {
     return {
       baseUrl: "http://localhost:11434/v1",
       model: settings.llmModel || "llama3.1",
       apiKey: settings.openAiCompatibleApiKey,
+      requiresApiKey: false,
     };
   }
   if (settings.provider === "lmstudio") {
@@ -85,12 +95,14 @@ function providerDefaults(settings: AppSettings) {
       baseUrl: "http://localhost:1234/v1",
       model: settings.llmModel || "local-model",
       apiKey: settings.openAiCompatibleApiKey,
+      requiresApiKey: false,
     };
   }
   return {
     baseUrl: settings.openAiCompatibleBaseUrl || "http://localhost:11434/v1",
     model: settings.llmModel || "local-model",
     apiKey: settings.openAiCompatibleApiKey,
+    requiresApiKey: false,
   };
 }
 
@@ -99,6 +111,7 @@ export class OpenAICompatibleProvider implements LLMProvider {
   private baseUrl: string;
   private model: string;
   private apiKey: string;
+  private requiresApiKey: boolean;
   private timeoutMs: number;
   private resolvedModel?: string;
 
@@ -108,14 +121,20 @@ export class OpenAICompatibleProvider implements LLMProvider {
     this.baseUrl = defaults.baseUrl.replace(/\/$/, "");
     this.model = defaults.model;
     this.apiKey = defaults.apiKey;
+    this.requiresApiKey = defaults.requiresApiKey;
     this.timeoutMs = settings.requestTimeoutMs || 45000;
   }
 
   private async chat(system: string, user: string, temperature = 0.2) {
+    const apiKey = this.apiKey.trim();
+    if (this.requiresApiKey && !apiKey) {
+      throw new Error("OpenAI API key is required. Add it in Settings > Providers.");
+    }
+
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-    if (this.apiKey.trim()) headers.Authorization = `Bearer ${this.apiKey.trim()}`;
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
     const model = await this.resolveModel();
     const json = await requestJson<ChatResponse>(`${this.baseUrl}/chat/completions`, {

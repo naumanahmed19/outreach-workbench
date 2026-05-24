@@ -36,6 +36,7 @@ export interface WorkbenchUiState {
   selectedSearchRunId?: string;
   pendingSearchRunDelete?: { campaignId: string; runId: string };
   pendingCampaignDeleteId?: string;
+  pendingArchivedCleanupCampaignId?: string;
   pendingAiAnalysisPrompt?: {
     campaignId: string;
     searchRunId: string;
@@ -54,6 +55,7 @@ export interface WorkbenchUiState {
   campaignAssistantStatus: string;
   isFillingCampaign: boolean;
   campaignAssistantTask?: CampaignAssistantTask;
+  regeneratingCampaignTextField?: string;
   generatingSuggestionCampaignId?: string;
   searchSuggestionIssue: string;
   sourceTargetAssistantSource?: SearchSource;
@@ -79,8 +81,8 @@ export interface WorkbenchStoreSnapshot {
 function createInitialUiState(): WorkbenchUiState {
   return {
     loaded: false,
-    view: "search",
-    lastAppView: "search",
+    view: "overview",
+    lastAppView: "overview",
     activeSettingsSection: "general",
     activeCampaignSection: "overview",
     prompt: "",
@@ -93,6 +95,7 @@ function createInitialUiState(): WorkbenchUiState {
     selectedSearchRunId: undefined,
     pendingSearchRunDelete: undefined,
     pendingCampaignDeleteId: undefined,
+    pendingArchivedCleanupCampaignId: undefined,
     pendingAiAnalysisPrompt: undefined,
     runningSearchViewId: undefined,
     resultRiskFilter: "all",
@@ -107,6 +110,7 @@ function createInitialUiState(): WorkbenchUiState {
     campaignAssistantStatus: "Describe the campaign and let the agent fill the form.",
     isFillingCampaign: false,
     campaignAssistantTask: undefined,
+    regeneratingCampaignTextField: undefined,
     generatingSuggestionCampaignId: undefined,
     searchSuggestionIssue: "",
     sourceTargetAssistantSource: undefined,

@@ -142,6 +142,7 @@ export const defaultGlobalRules: GlobalRule[] = [
 
 export const defaultSettings: AppSettings = {
   provider: "ollama",
+  openAiApiKey: "",
   openAiCompatibleBaseUrl: "http://localhost:11434/v1",
   openAiCompatibleApiKey: "",
   googlePlacesApiKey: "",
@@ -183,6 +184,7 @@ export function createEmptyCampaign(name = ""): Campaign {
     blockedLinks: [],
     tonePreferences: "Helpful, concise, and non-promotional.",
     noLinkFallbackPreference: "Use a practical no-link answer when links may be unwelcome.",
+    replyTemplates: [],
     targetCommunities: [],
     campaignCooldowns: "",
     searchSuggestions: [],

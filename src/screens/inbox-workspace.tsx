@@ -1,21 +1,13 @@
-import { FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Archive, Bug, Clipboard, ExternalLink, Link2Off, Loader2, MessageSquareText, RefreshCcw, SkipForward } from "lucide-react";
+import { FormEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Bug, ChevronDown, Ellipsis, Loader2, MessageSquareText, RefreshCcw, Trash2 } from "lucide-react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { ButtonGroup } from "../components/ui/button-group";
+import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuTrigger } from "../components/ui/menu";
 import { createTooltipHandle, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { CampaignIconAvatar } from "../components/campaign/campaign-icon";
-import {
-  DotMetric,
-  DraftErrorBadge,
-  DraftingBadge,
-  OpportunityAnalysisBadge,
-  RiskDotMetric,
-  statusDotClass,
-} from "../components/opportunities/opportunity-badges";
 import { OpportunityAnalysisActivityIndicator } from "../components/opportunities/opportunity-analysis-activity";
-import { OpportunityContentKindIcon } from "../components/opportunities/opportunity-content-kind-icon";
-import { OpportunityMetricCard } from "../components/opportunities/opportunity-metric-card";
-import { SourceIcon } from "../components/opportunities/source-icon";
+import { OpportunityListItem } from "../components/opportunities/opportunity-list-item";
 import { ThreadDetail } from "../components/opportunities/thread-detail";
 import { BreadcrumbHeader } from "../components/layout/breadcrumb-header";
 import { CampaignSearchComposer } from "../components/search/campaign-search-composer";
@@ -23,7 +15,6 @@ import { ComposerSearchOptionsMenu, ComposerSourceMenu } from "../components/sea
 import { ResultsFilterMenu, ResultsSortMenu } from "../components/search/results-menus";
 import { SearchRunDebugDialog } from "../components/search/search-run-debug-dialog";
 import { SearchOverviewPanel } from "../components/search/search-overview-panel";
-import { statusLabel } from "../lib/statusLabel";
 import { cn } from "../lib/utils";
 import type { SavedSearchGroup } from "../lib/searchRuns";
 import { useWorkbenchStore, useWorkbenchUiField } from "../store/workbenchStore";
@@ -41,6 +32,7 @@ export type InboxWorkspaceProps = {
   opportunities: Opportunity[];
   analysisOpportunities?: Opportunity[];
   totalOpportunityCount: number;
+  archivedOpportunityCount: number;
   sourceOptions: string[];
   selectedOpportunity?: Opportunity;
   selectedLocalLeadProfile?: LocalLeadProfile;
@@ -64,18 +56,22 @@ export type InboxWorkspaceProps = {
   onCopyTraceText: (text: string) => Promise<void>;
   onRetrySearch: () => void;
   onSyncCampaignSearches: () => void;
+  onRequestArchivedCleanup: () => void;
+  onToggleSavedSearchSyncOnStart: (searchId: string, enabled: boolean) => void;
   onEditCampaign: () => void;
   onSelectSavedSearch: (searchId: string) => void;
   onReview: (opportunity: Opportunity) => void;
   onNoLink: (opportunity: Opportunity) => void;
   onDraftMode: (opportunity: Opportunity, mode: DraftMode) => void;
+  onDraftTemplate: (opportunity: Opportunity, templateId: string) => void;
+  onDraftVisible: (options?: { minFitScore?: number }) => void;
   onSkip: (opportunity: Opportunity) => void;
   onArchive: (opportunity: Opportunity) => void;
   onOpen: (opportunity: Opportunity) => void;
   openLabel: string;
   onCopyUrl: (opportunity: Opportunity) => void;
   onCopyDraft: (draft: Draft) => void;
-  onCopyPayload: (opportunity: Opportunity, mode: DraftMode) => void | Promise<void>;
+  onCopyPayload: (opportunity: Opportunity, mode: DraftMode, templateId?: string) => void | Promise<void>;
   onPrepareReply: (opportunity: Opportunity) => void;
   onApproveDraft: (draft: Draft) => void;
   onUpdateDraft: (draft: Draft, draftText: string) => void;
@@ -83,32 +79,6 @@ export type InboxWorkspaceProps = {
   onCloseDetail: () => void;
   onSelect: (opportunity: Opportunity) => void;
 };
-
-function shouldIgnoreOpportunityRowClick(event: MouseEvent<HTMLElement>) {
-  const target = event.target;
-  if (!(target instanceof Element)) return false;
-  return Boolean(target.closest("button, a, input, select, textarea, summary, details"));
-}
-
-function selectOpportunityFromRow(
-  event: MouseEvent<HTMLElement>,
-  opportunity: Opportunity,
-  onSelect: (opportunity: Opportunity) => void,
-) {
-  if (shouldIgnoreOpportunityRowClick(event)) return;
-  onSelect(opportunity);
-}
-
-function selectOpportunityFromKeyboard(
-  event: KeyboardEvent<HTMLElement>,
-  opportunity: Opportunity,
-  onSelect: (opportunity: Opportunity) => void,
-) {
-  if (event.target !== event.currentTarget) return;
-  if (event.key !== "Enter" && event.key !== " ") return;
-  event.preventDefault();
-  onSelect(opportunity);
-}
 
 export function InboxWorkspace({
   campaign,
@@ -122,6 +92,7 @@ export function InboxWorkspace({
   opportunities,
   analysisOpportunities,
   totalOpportunityCount,
+  archivedOpportunityCount,
   sourceOptions,
   selectedOpportunity,
   selectedLocalLeadProfile,
@@ -145,11 +116,15 @@ export function InboxWorkspace({
   onCopyTraceText,
   onRetrySearch,
   onSyncCampaignSearches,
+  onRequestArchivedCleanup,
+  onToggleSavedSearchSyncOnStart,
   onEditCampaign,
   onSelectSavedSearch,
   onReview,
   onNoLink,
   onDraftMode,
+  onDraftTemplate,
+  onDraftVisible,
   onSkip,
   onArchive,
   onOpen,
@@ -174,6 +149,7 @@ export function InboxWorkspace({
   const [prompt, setPrompt] = useWorkbenchUiField("prompt");
   const [searchSourceOverride, setSearchSourceOverride] = useWorkbenchUiField("searchSourceOverride");
   const [sidebarCollapsed, setSidebarCollapsed] = useWorkbenchUiField("sidebarCollapsed");
+  const [, setPendingAiAnalysisPrompt] = useWorkbenchUiField("pendingAiAnalysisPrompt");
   const onToggleSidebar = () => setSidebarCollapsed((collapsed) => !collapsed);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const inboxGridRef = useRef<HTMLDivElement>(null);
@@ -215,6 +191,11 @@ export function InboxWorkspace({
     searchSourceOverride && campaign?.enabledSearchSources.includes(searchSourceOverride)
       ? searchSourceOverride
       : undefined;
+  const draftThresholds = [80, 70, 60];
+  const visibleDraftCount = opportunities.filter((opportunity) => opportunity.status !== "archived").length;
+  function visibleDraftCountAbove(minFitScore: number) {
+    return opportunities.filter((opportunity) => opportunity.status !== "archived" && opportunity.fitScore > minFitScore).length;
+  }
   function beginInboxResize(event: PointerEvent<HTMLDivElement>) {
     event.preventDefault();
     const grid = inboxGridRef.current;
@@ -257,6 +238,14 @@ export function InboxWorkspace({
 
   function closeCountsTooltip() {
     countsTooltipHandle.close();
+  }
+
+  function startOpportunityAiAnalysis(opportunity: Opportunity) {
+    setPendingAiAnalysisPrompt({
+      campaignId: opportunity.campaignId,
+      searchRunId: opportunity.searchRunId,
+      opportunityIds: [opportunity.id],
+    });
   }
 
   function useSearchRecommendation(query: string) {
@@ -386,6 +375,86 @@ export function InboxWorkspace({
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
+                  <ButtonGroup>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label="Draft all visible replies"
+                      title={`Draft all visible (${visibleDraftCount})`}
+                      className="h-8 px-2.5 text-xs"
+                      disabled={isRunning || visibleDraftCount === 0}
+                      onClick={() => onDraftVisible()}
+                    >
+                      <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+                      Draft
+                    </Button>
+                    <Menu>
+                      <MenuTrigger
+                        render={
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            aria-label="Draft reply options"
+                            title="Draft reply options"
+                            className="h-8 w-8"
+                            disabled={isRunning || visibleDraftCount === 0}
+                          >
+                            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                          </Button>
+                        }
+                      />
+                      <MenuContent align="end" className="w-52">
+                        <MenuGroup>
+                          <MenuLabel>Draft replies</MenuLabel>
+                          <MenuItem onClick={() => onDraftVisible()} label={`Draft all visible (${visibleDraftCount})`}>
+                            <MessageSquareText className="h-4 w-4" />
+                            <span>All visible ({visibleDraftCount})</span>
+                          </MenuItem>
+                          {draftThresholds.map((threshold) => {
+                            const count = visibleDraftCountAbove(threshold);
+                            return (
+                              <MenuItem
+                                key={threshold}
+                                disabled={count === 0}
+                                onClick={() => onDraftVisible({ minFitScore: threshold })}
+                                label={`Draft score greater than ${threshold} (${count})`}
+                              >
+                                <MessageSquareText className="h-4 w-4" />
+                                <span>Score &gt; {threshold} ({count})</span>
+                              </MenuItem>
+                            );
+                          })}
+                        </MenuGroup>
+                      </MenuContent>
+                    </Menu>
+                  </ButtonGroup>
+                  {archivedOpportunityCount ? (
+                    <Menu>
+                      <MenuTrigger
+                        type="button"
+                        aria-label="More inbox actions"
+                        title="More inbox actions"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                        disabled={isRunning}
+                      >
+                        <Ellipsis className="h-4 w-4" aria-hidden="true" />
+                      </MenuTrigger>
+                      <MenuContent align="end">
+                        <MenuGroup>
+                          <MenuItem
+                            onClick={onRequestArchivedCleanup}
+                            label={`Remove archived (${archivedOpportunityCount})`}
+                            className="text-destructive data-[highlighted]:bg-destructive/10"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            <span>Remove archived ({archivedOpportunityCount})</span>
+                          </MenuItem>
+                        </MenuGroup>
+                      </MenuContent>
+                    </Menu>
+                  ) : null}
                   <ResultsSortMenu resultSort={resultSort} onResultSort={onResultSort} />
                   <Button
                     type="button"
@@ -426,101 +495,21 @@ export function InboxWorkspace({
                     const draftError = draftErrors[opportunity.id];
 
                     return (
-                    <div
+                    <OpportunityListItem
                       key={opportunity.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={(event) => selectOpportunityFromRow(event, opportunity, onSelect)}
-                      onKeyDown={(event) => selectOpportunityFromKeyboard(event, opportunity, onSelect)}
-                      className={cn(
-                        "grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-3 text-left text-sm transition hover:bg-muted/45",
-                        selectedOpportunity?.id === opportunity.id && "bg-accent/50",
-                      )}
-                    >
-                      <span className="min-w-0">
-                        <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                          <SourceIcon source={opportunity.source} />
-                          <OpportunityContentKindIcon contentKind={opportunity.contentKind} />
-                          <span className="min-w-0 truncate font-medium">{opportunity.title}</span>
-                          <OpportunityAnalysisBadge opportunity={opportunity} />
-                          <RiskDotMetric label={opportunity.riskLabel} />
-                          {opportunity.status !== "new" ? (
-                            <DotMetric label={statusLabel(opportunity.status)} dotClassName={statusDotClass(opportunity.status)} />
-                          ) : null}
-                          {isOpportunityDrafting ? <DraftingBadge /> : null}
-                          {draftError ? <DraftErrorBadge message={draftError} /> : null}
-                        </span>
-                        <span className="mt-1 block line-clamp-2 text-xs leading-5 text-muted-foreground">
-                          {opportunity.summary}
-                        </span>
-                        {draftError ? (
-                          <span className="mt-2 block line-clamp-2 text-xs leading-5 text-red-700">
-                            {draftError}
-                          </span>
-                        ) : null}
-                        <span className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          <span className="truncate">{opportunity.community}</span>
-                          <span className="h-1 w-1 rounded-full bg-muted-foreground/40" />
-                          <span>{opportunity.ageLabel}</span>
-                          <span className="h-1 w-1 rounded-full bg-muted-foreground/40" />
-                          <span>{opportunity.activityLabel}</span>
-                          <span className="h-1 w-1 rounded-full bg-muted-foreground/40" />
-                          <span className="truncate">{opportunity.matchReason}</span>
-                        </span>
-                        <span className="mt-3 flex flex-wrap items-center gap-1.5">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title={isOpportunityDrafting ? "Drafting reply" : "Review"}
-                            aria-label={isOpportunityDrafting ? "Drafting reply" : "Review"}
-                            disabled={isOpportunityDrafting}
-                            onClick={() => onReview(opportunity)}
-                          >
-                            {isOpportunityDrafting ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <MessageSquareText className="h-4 w-4" />
-                            )}
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title={isOpportunityDrafting ? "Drafting reply" : "No-link reply"}
-                            aria-label={isOpportunityDrafting ? "Drafting reply" : "No-link reply"}
-                            disabled={isOpportunityDrafting}
-                            onClick={() => onNoLink(opportunity)}
-                          >
-                            {isOpportunityDrafting ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Link2Off className="h-4 w-4" />
-                            )}
-                          </Button>
-                          <Button size="icon" variant="ghost" title="Open URL" aria-label="Open URL" onClick={() => onOpen(opportunity)}>
-                            <ExternalLink className="h-4 w-4" />
-                          </Button>
-                          <Button size="icon" variant="ghost" title="Archive" aria-label="Archive" onClick={() => onArchive(opportunity)}>
-                            <Archive className="h-4 w-4" />
-                          </Button>
-                          <Button size="icon" variant="ghost" title="Copy URL" aria-label="Copy URL" onClick={() => onCopyUrl(opportunity)}>
-                            <Clipboard className="h-4 w-4" />
-                          </Button>
-                        </span>
-                      </span>
-                      <span className="flex shrink-0 flex-col items-end gap-2 text-right">
-                        <OpportunityMetricCard ageLabel={opportunity.ageLabel} fitScore={opportunity.fitScore} />
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          title="Skip"
-                          aria-label="Skip"
-                          className="mt-auto"
-                          onClick={() => onSkip(opportunity)}
-                        >
-                          <SkipForward className="h-4 w-4" />
-                        </Button>
-                      </span>
-                    </div>
+                      opportunity={opportunity}
+                      selected={selectedOpportunity?.id === opportunity.id}
+                      isDrafting={isOpportunityDrafting}
+                      draftError={draftError}
+                      onSelect={onSelect}
+                      onReview={onReview}
+                      onNoLink={onNoLink}
+                      onOpen={onOpen}
+                      onArchive={onArchive}
+                      onCopyUrl={onCopyUrl}
+                      onSkip={onSkip}
+                      onStartAiAnalysis={startOpportunityAiAnalysis}
+                    />
                     );
                   })}
                 </div>
@@ -552,13 +541,16 @@ export function InboxWorkspace({
                   urlSeen={urlSeen}
                   duplicateWording={duplicateWording}
                   linkUsedToday={linkUsedToday}
+                  replyTemplates={(campaign?.replyTemplates || []).filter((template) => template.enabled)}
                   onDraftMode={(mode) => onDraftMode(selectedOpportunity, mode)}
+                  onDraftTemplate={(templateId) => onDraftTemplate(selectedOpportunity, templateId)}
                   onApprove={() => selectedDraft && onApproveDraft(selectedDraft)}
                   onUpdateDraft={(draftText) => selectedDraft && onUpdateDraft(selectedDraft, draftText)}
                   onManualPosted={() => selectedDraft && onManualPosted(selectedDraft)}
                   onCopyUrl={() => onCopyUrl(selectedOpportunity)}
                   onCopy={() => selectedDraft && onCopyDraft(selectedDraft)}
-                  onCopyPayload={(mode) => onCopyPayload(selectedOpportunity, mode)}
+                  onCopyPayload={(mode, templateId) => onCopyPayload(selectedOpportunity, mode, templateId)}
+                  onStartAiAnalysis={startOpportunityAiAnalysis}
                   onPrepareReply={() => onPrepareReply(selectedOpportunity)}
                   onOpen={() => onOpen(selectedOpportunity)}
                   onClose={onCloseDetail}
@@ -576,7 +568,11 @@ export function InboxWorkspace({
                   checkCount={searchCheckCount}
                   isSyncing={isRunning}
                   syncDisabled={isRunning || !latestRun?.originalPrompt}
+                  syncOnStart={selectedSavedSearch?.syncOnStart}
                   onSyncSearch={onRetrySearch}
+                  onToggleSyncOnStart={(enabled) => {
+                    if (selectedSavedSearch) onToggleSavedSearchSyncOnStart(selectedSavedSearch.id, enabled);
+                  }}
                   onSyncCampaign={onSyncCampaignSearches}
                   onEditCampaign={onEditCampaign}
                   onSelectSavedSearch={onSelectSavedSearch}

@@ -1,6 +1,7 @@
 import { createBlankRule } from "../data/defaults";
 import { normalizeSettingsUpdate } from "../lib/appState";
 import { providerActionErrorMessage } from "../lib/providerErrors";
+import { searchRunSavedSearchId } from "../lib/searchRuns";
 import { nowIso } from "../lib/utils";
 import type { LLMProvider, SearchProvider } from "../providers/interfaces";
 import { useWorkbenchAppState, useWorkbenchUiField } from "../store/workbenchStore";
@@ -146,6 +147,19 @@ export function useShellActions({
     setSearchSourceOverride(undefined);
   }
 
+  function selectOpportunity(campaignId: string, searchRunId: string, opportunityId: string) {
+    const run = state.searchRuns.find((item) => item.id === searchRunId);
+    const savedSearchId = run ? searchRunSavedSearchId(run) : searchRunId;
+    commit((current) => ({ ...current, selectedCampaignId: campaignId }));
+    setSelectedSearchRunId(savedSearchId);
+    selectedSearchRunIdRef.current = savedSearchId;
+    setSelectedOpportunityId(opportunityId);
+    setSearchSourceOverride(undefined);
+    setIsCreatingCampaign(false);
+    setIsEditingCampaign(false);
+    setView("search");
+  }
+
   function runAppCommand(command: AppCommand) {
     if (command.type === "new-campaign") {
       startCreateCampaign();
@@ -202,6 +216,7 @@ export function useShellActions({
     selectCampaign,
     selectSearchRun,
     selectSavedSearch,
+    selectOpportunity,
     runAppCommand,
     deleteHistory,
     clearSelectedCampaignHistory,

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Select as BaseSelect } from "@base-ui-components/react/select";
 import { Check, ChevronDown } from "lucide-react";
-import { fallbackCodexModelOptions } from "../../data/appOptions";
+import { defaultOpenAiModel, fallbackCodexModelOptions } from "../../data/appOptions";
 import { providerLabel } from "../../lib/providerLabels";
 import { cn } from "../../lib/utils";
 import type { ProviderKind } from "../../types";
@@ -99,7 +99,7 @@ export function ModelControl({
         aria-label="LLM model"
         value={model}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={provider === "ollama" ? "llama3.1, qwen3-coder:latest" : "local-model"}
+        placeholder={provider === "ollama" ? "llama3.1, qwen3-coder:latest" : provider === "openai" ? defaultOpenAiModel : "local-model"}
         className={cn(compact && "h-7 w-44 border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0", controlClassName)}
       />
       {provider === "opencode" && openCodeStatus && !compact ? (

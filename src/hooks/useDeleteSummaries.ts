@@ -5,10 +5,14 @@ export function useDeleteSummaries({
   state,
   pendingSearchRunDelete,
   pendingCampaignDeleteId,
+  pendingArchivedCleanupCampaignId,
+  selectedCampaignId,
 }: {
   state: AppState;
   pendingSearchRunDelete?: { campaignId: string; runId: string };
   pendingCampaignDeleteId?: string;
+  pendingArchivedCleanupCampaignId?: string;
+  selectedCampaignId?: string;
 }) {
   const pendingDeleteRun = pendingSearchRunDelete
     ? state.searchRuns.find(
@@ -51,6 +55,36 @@ export function useDeleteSummaries({
   const pendingCampaignDeleteHistoryCount = pendingCampaignDeleteId
     ? state.history.filter((item) => item.campaignId === pendingCampaignDeleteId).length
     : 0;
+  const selectedCampaignArchivedOpportunityCount = selectedCampaignId
+    ? state.opportunities.filter(
+        (opportunity) => opportunity.campaignId === selectedCampaignId && opportunity.status === "archived",
+      ).length
+    : 0;
+  const pendingArchivedCleanupCampaign = pendingArchivedCleanupCampaignId
+    ? state.campaigns.find((campaign) => campaign.id === pendingArchivedCleanupCampaignId)
+    : undefined;
+  const pendingArchivedCleanupOpportunityIds = pendingArchivedCleanupCampaignId
+    ? state.opportunities
+        .filter(
+          (opportunity) =>
+            opportunity.campaignId === pendingArchivedCleanupCampaignId && opportunity.status === "archived",
+        )
+        .map((opportunity) => opportunity.id)
+    : [];
+  const pendingArchivedCleanupDraftCount = pendingArchivedCleanupOpportunityIds.length
+    ? state.drafts.filter((draft) => pendingArchivedCleanupOpportunityIds.includes(draft.opportunityId)).length
+    : 0;
+  const pendingArchivedCleanupSnapshotCount = pendingArchivedCleanupOpportunityIds.length
+    ? state.threadSnapshots.filter((snapshot) => pendingArchivedCleanupOpportunityIds.includes(snapshot.opportunityId)).length
+    : 0;
+  const pendingArchivedCleanupHistoryCount = pendingArchivedCleanupOpportunityIds.length
+    ? state.history.filter(
+        (item) => item.opportunityId && pendingArchivedCleanupOpportunityIds.includes(item.opportunityId),
+      ).length
+    : 0;
+  const pendingArchivedCleanupLeadProfileCount = pendingArchivedCleanupOpportunityIds.length
+    ? state.localLeadProfiles.filter((profile) => pendingArchivedCleanupOpportunityIds.includes(profile.opportunityId)).length
+    : 0;
 
   return {
     pendingDeleteRun,
@@ -62,5 +96,12 @@ export function useDeleteSummaries({
     pendingCampaignDeleteOpportunityIds,
     pendingCampaignDeleteDraftCount,
     pendingCampaignDeleteHistoryCount,
+    selectedCampaignArchivedOpportunityCount,
+    pendingArchivedCleanupCampaign,
+    pendingArchivedCleanupOpportunityIds,
+    pendingArchivedCleanupDraftCount,
+    pendingArchivedCleanupSnapshotCount,
+    pendingArchivedCleanupHistoryCount,
+    pendingArchivedCleanupLeadProfileCount,
   };
 }
