@@ -448,8 +448,12 @@ function localJsonProxy() {
         }
 
         try {
+          const headers = proxyRequestHeaders(target);
+          const authorization = request.headers.authorization;
+          if (authorization) headers.Authorization = Array.isArray(authorization) ? authorization[0] : authorization;
+
           const upstream = await fetch(target, {
-            headers: proxyRequestHeaders(target),
+            headers,
           });
           const body = Buffer.from(await upstream.arrayBuffer());
           response.statusCode = upstream.status;

@@ -18,7 +18,7 @@ function applyScoreWithRules(score: OpportunityScore, riskInputs: ReturnType<typ
 }
 
 function shouldPauseQueueForError(message: string) {
-  return /requires the Tauri desktop app|model .*not found|404 Not Found|timed out|Unable to start|Failed to fetch|NetworkError|connection refused|ECONNREFUSED|returned an empty response|No content returned|CLI failed|exited with \d+|exited before finishing/i.test(
+  return /requires the Tauri desktop app|model .*not found|404 Not Found|timed out|Unable to start|Failed to fetch|NetworkError|connection refused|ECONNREFUSED|returned an empty response|No content returned|tokens to keep|context window|context length|n_keep|CLI failed|exited with \d+|exited before finishing/i.test(
     message,
   );
 }

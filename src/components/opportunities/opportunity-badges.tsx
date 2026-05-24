@@ -151,6 +151,7 @@ export function riskDotClass(label: Opportunity["riskLabel"]) {
 }
 
 export function statusDotClass(status: OpportunityStatus) {
+  if (status === "new") return "bg-blue-500";
   if (status === "approved" || status === "manual_posted") return "bg-emerald-500";
   if (status === "copied" || status === "opened" || status === "reviewed") return "bg-blue-500";
   if (status === "drafted") return "bg-violet-500";

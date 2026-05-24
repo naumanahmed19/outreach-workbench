@@ -1,8 +1,12 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,8 +16,26 @@ use wait_timeout::ChildExt;
 
 static CODEX_RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+fn hide_command_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = command;
+    }
+}
+
 fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     Ok(dir.join("outreach-workbench.sqlite3"))
 }
@@ -193,14 +215,8 @@ fn init_schema(connection: &Connection) -> Result<(), String> {
         r#"ALTER TABLE campaigns ADD COLUMN website_url TEXT NOT NULL DEFAULT ''"#,
         [],
     );
-    let _ = connection.execute(
-        r#"ALTER TABLE campaigns ADD COLUMN icon_url TEXT"#,
-        [],
-    );
-    let _ = connection.execute(
-        r#"ALTER TABLE campaigns ADD COLUMN icon_source TEXT"#,
-        [],
-    );
+    let _ = connection.execute(r#"ALTER TABLE campaigns ADD COLUMN icon_url TEXT"#, []);
+    let _ = connection.execute(r#"ALTER TABLE campaigns ADD COLUMN icon_source TEXT"#, []);
 
     Ok(())
 }
@@ -214,7 +230,10 @@ fn text(value: &Value, key: &str) -> String {
 }
 
 fn opt_text(value: &Value, key: &str) -> Option<String> {
-    value.get(key).and_then(Value::as_str).map(ToString::to_string)
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(ToString::to_string)
 }
 
 fn integer(value: &Value, key: &str) -> i64 {
@@ -233,7 +252,9 @@ fn json_text(value: &Value, key: &str) -> String {
 }
 
 fn materialize_state(connection: &mut Connection, state: &Value) -> Result<(), String> {
-    let tx = connection.transaction().map_err(|error| error.to_string())?;
+    let tx = connection
+        .transaction()
+        .map_err(|error| error.to_string())?;
     tx.execute_batch(
         r#"
         DELETE FROM link_usage;
@@ -528,9 +549,7 @@ fn open_url(url: String) -> Result<(), String> {
 #[tauri::command]
 fn copy_to_clipboard(text: String) -> Result<(), String> {
     let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
-    clipboard
-        .set_text(text)
-        .map_err(|error| error.to_string())
+    clipboard.set_text(text).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -568,7 +587,11 @@ async fn http_json_request(
         let status = response.status();
         let text = response.text().map_err(|error| error.to_string())?;
         if !status.is_success() {
-            return Err(format!("{}: {}", status, text.chars().take(500).collect::<String>()));
+            return Err(format!(
+                "{}: {}",
+                status,
+                text.chars().take(500).collect::<String>()
+            ));
         }
 
         serde_json::from_str(&text).map_err(|error| error.to_string())
@@ -610,7 +633,11 @@ async fn http_binary_request(
             .to_string();
         if !status.is_success() {
             let text = response.text().unwrap_or_default();
-            return Err(format!("{}: {}", status, text.chars().take(500).collect::<String>()));
+            return Err(format!(
+                "{}: {}",
+                status,
+                text.chars().take(500).collect::<String>()
+            ));
         }
 
         let bytes = response.bytes().map_err(|error| error.to_string())?;
@@ -696,8 +723,7 @@ fn parse_opencode_models(text: &str) -> Vec<String> {
             if model.contains('/')
                 && !model.contains("://")
                 && model.chars().all(|ch| {
-                    ch.is_ascii_alphanumeric()
-                        || matches!(ch, '/' | '-' | '_' | '.' | ':' | '@')
+                    ch.is_ascii_alphanumeric() || matches!(ch, '/' | '-' | '_' | '.' | ':' | '@')
                 })
                 && !models.iter().any(|item| item == model)
             {
@@ -739,7 +765,9 @@ fn codex_search_schema() -> Value {
 
 #[tauri::command]
 fn list_codex_models() -> Result<Vec<String>, String> {
-    let output = Command::new(codex_executable())
+    let mut command = Command::new(codex_executable());
+    hide_command_window(&mut command);
+    let output = command
         .arg("debug")
         .arg("models")
         .stdout(Stdio::piped())
@@ -765,7 +793,11 @@ fn list_codex_models() -> Result<Vec<String>, String> {
             items
                 .iter()
                 .filter(|item| item.get("visibility").and_then(Value::as_str) != Some("hide"))
-                .filter_map(|item| item.get("slug").and_then(Value::as_str).map(ToString::to_string))
+                .filter_map(|item| {
+                    item.get("slug")
+                        .and_then(Value::as_str)
+                        .map(ToString::to_string)
+                })
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
@@ -780,7 +812,9 @@ fn list_codex_models() -> Result<Vec<String>, String> {
 #[tauri::command]
 async fn list_opencode_models() -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let output = Command::new(opencode_executable())
+        let mut command = Command::new(opencode_executable());
+        hide_command_window(&mut command);
+        let output = command
             .arg("models")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -830,13 +864,22 @@ fn run_codex_command(
         .map_err(|error| error.to_string())?
         .as_millis();
     let nonce = CODEX_RUN_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let output_path = std::env::temp_dir().join(format!("outreach-workbench-codex-{}-{}.txt", stamp, nonce));
-    let schema_path = output_schema.as_ref().map(|schema| {
-        let path = std::env::temp_dir().join(format!("outreach-workbench-codex-schema-{}-{}.json", stamp, nonce));
-        fs::write(&path, serde_json::to_string(schema).unwrap_or_default()).map(|_| path)
-    }).transpose().map_err(|error| error.to_string())?;
+    let output_path =
+        std::env::temp_dir().join(format!("outreach-workbench-codex-{}-{}.txt", stamp, nonce));
+    let schema_path = output_schema
+        .as_ref()
+        .map(|schema| {
+            let path = std::env::temp_dir().join(format!(
+                "outreach-workbench-codex-schema-{}-{}.json",
+                stamp, nonce
+            ));
+            fs::write(&path, serde_json::to_string(schema).unwrap_or_default()).map(|_| path)
+        })
+        .transpose()
+        .map_err(|error| error.to_string())?;
 
     let mut command = Command::new(codex_executable());
+    hide_command_window(&mut command);
     if live_search {
         command.arg("--search");
     }
@@ -874,7 +917,10 @@ fn run_codex_command(
     })?;
 
     let timeout = Duration::from_millis(timeout_ms.max(minimum_timeout_ms));
-    let status = match child.wait_timeout(timeout).map_err(|error| error.to_string())? {
+    let status = match child
+        .wait_timeout(timeout)
+        .map_err(|error| error.to_string())?
+    {
         Some(status) => status,
         None => {
             let _ = child.kill();
@@ -882,7 +928,10 @@ fn run_codex_command(
             if let Some(path) = schema_path.as_ref() {
                 let _ = fs::remove_file(path);
             }
-            return Err(format!("Codex CLI timed out after {} ms", timeout.as_millis()));
+            return Err(format!(
+                "Codex CLI timed out after {} ms",
+                timeout.as_millis()
+            ));
         }
     };
 
@@ -918,12 +967,17 @@ fn run_codex_command(
     Ok(trimmed.to_string())
 }
 
-fn run_opencode_command(prompt: String, model: Option<String>, timeout_ms: u64) -> Result<String, String> {
+fn run_opencode_command(
+    prompt: String,
+    model: Option<String>,
+    timeout_ms: u64,
+) -> Result<String, String> {
     if prompt.trim().is_empty() {
         return Err("Prompt is empty".to_string());
     }
 
     let mut command = Command::new(opencode_executable());
+    hide_command_window(&mut command);
     command
         .arg("run")
         .arg("--format")
@@ -949,11 +1003,17 @@ fn run_opencode_command(prompt: String, model: Option<String>, timeout_ms: u64) 
     })?;
 
     let timeout = Duration::from_millis(timeout_ms.max(120_000));
-    let status = match child.wait_timeout(timeout).map_err(|error| error.to_string())? {
+    let status = match child
+        .wait_timeout(timeout)
+        .map_err(|error| error.to_string())?
+    {
         Some(status) => status,
         None => {
             let _ = child.kill();
-            return Err(format!("OpenCode CLI timed out after {} ms", timeout.as_millis()));
+            return Err(format!(
+                "OpenCode CLI timed out after {} ms",
+                timeout.as_millis()
+            ));
         }
     };
 
@@ -972,7 +1032,10 @@ fn run_opencode_command(prompt: String, model: Option<String>, timeout_ms: u64) 
         } else {
             stdout
         };
-        return Err(format!("OpenCode CLI failed: {}", strip_ansi(details.trim())));
+        return Err(format!(
+            "OpenCode CLI failed: {}",
+            strip_ansi(details.trim())
+        ));
     }
 
     let trimmed = strip_ansi(&stdout).trim().to_string();
@@ -1004,7 +1067,11 @@ fn facebook_capture_script_path(app: &AppHandle) -> Result<PathBuf, String> {
     ];
 
     if let Ok(resource_dir) = app.path().resource_dir() {
-        candidates.push(resource_dir.join("scripts").join("facebook-groups-capture.mjs"));
+        candidates.push(
+            resource_dir
+                .join("scripts")
+                .join("facebook-groups-capture.mjs"),
+        );
         candidates.push(resource_dir.join("facebook-groups-capture.mjs"));
     }
 
@@ -1043,7 +1110,10 @@ fn read_partial_facebook_capture(path: &PathBuf, reason: &str) -> Option<Value> 
 }
 
 fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Value, String> {
-    let app_dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let app_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
     fs::create_dir_all(&app_dir).map_err(|error| error.to_string())?;
     let profile_dir = app_dir.join("facebook-playwright-profile");
     fs::create_dir_all(&profile_dir).map_err(|error| error.to_string())?;
@@ -1051,10 +1121,8 @@ fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Valu
         .duration_since(UNIX_EPOCH)
         .map_err(|error| error.to_string())?
         .as_millis();
-    let partial_output_path = std::env::temp_dir().join(format!(
-        "outreach-facebook-capture-partial-{}.json",
-        stamp
-    ));
+    let partial_output_path =
+        std::env::temp_dir().join(format!("outreach-facebook-capture-partial-{}.json", stamp));
 
     if let Value::Object(map) = &mut input {
         map.insert(
@@ -1074,15 +1142,20 @@ fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Valu
 
     let script_path = facebook_capture_script_path(&app)?;
     let input_path = std::env::temp_dir().join(format!("outreach-facebook-capture-{}.json", stamp));
-    fs::write(&input_path, serde_json::to_string(&input).map_err(|error| error.to_string())?)
-        .map_err(|error| error.to_string())?;
+    fs::write(
+        &input_path,
+        serde_json::to_string(&input).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
 
     let timeout_ms = input
         .get("timeoutMs")
         .and_then(Value::as_u64)
         .unwrap_or(600_000)
         .max(600_000);
-    let mut child = Command::new(node_executable())
+    let mut command = Command::new(node_executable());
+    hide_command_window(&mut command);
+    let mut child = command
         .arg(&script_path)
         .arg("--input")
         .arg(&input_path)
@@ -1098,11 +1171,17 @@ fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Valu
         })?;
 
     let timeout = Duration::from_millis(timeout_ms);
-    let status = match child.wait_timeout(timeout).map_err(|error| error.to_string())? {
+    let status = match child
+        .wait_timeout(timeout)
+        .map_err(|error| error.to_string())?
+    {
         Some(status) => status,
         None => {
             let _ = child.kill();
-            let reason = format!("Facebook capture timed out after {} ms", timeout.as_millis());
+            let reason = format!(
+                "Facebook capture timed out after {} ms",
+                timeout.as_millis()
+            );
             let partial = read_partial_facebook_capture(&partial_output_path, &reason);
             let _ = fs::remove_file(&input_path);
             let _ = fs::remove_file(&partial_output_path);
@@ -1157,7 +1236,11 @@ fn run_facebook_capture_command(app: AppHandle, mut input: Value) -> Result<Valu
 }
 
 #[tauri::command]
-async fn run_codex_prompt(prompt: String, model: Option<String>, timeout_ms: u64) -> Result<String, String> {
+async fn run_codex_prompt(
+    prompt: String,
+    model: Option<String>,
+    timeout_ms: u64,
+) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         run_codex_command(prompt, model, timeout_ms, false, None, 120_000)
     })
@@ -1166,16 +1249,31 @@ async fn run_codex_prompt(prompt: String, model: Option<String>, timeout_ms: u64
 }
 
 #[tauri::command]
-async fn run_codex_web_search(prompt: String, model: Option<String>, timeout_ms: u64) -> Result<String, String> {
+async fn run_codex_web_search(
+    prompt: String,
+    model: Option<String>,
+    timeout_ms: u64,
+) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        run_codex_command(prompt, model, timeout_ms, true, Some(codex_search_schema()), 30_000)
+        run_codex_command(
+            prompt,
+            model,
+            timeout_ms,
+            true,
+            Some(codex_search_schema()),
+            30_000,
+        )
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-async fn run_opencode_prompt(prompt: String, model: Option<String>, timeout_ms: u64) -> Result<String, String> {
+async fn run_opencode_prompt(
+    prompt: String,
+    model: Option<String>,
+    timeout_ms: u64,
+) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || run_opencode_command(prompt, model, timeout_ms))
         .await
         .map_err(|error| error.to_string())?

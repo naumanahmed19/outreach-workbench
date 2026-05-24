@@ -51,8 +51,11 @@ export function draftProviderErrorMessage(error: unknown, settings: AppSettings)
   if (/unable to start codex cli/i.test(raw)) {
     return "Could not start Codex CLI. Check that Codex is installed, logged in, and available on PATH or CODEX_EXECUTABLE.";
   }
-  if (/returned an empty/i.test(raw) || /empty reply/i.test(raw)) {
+  if (/No content returned|returned an empty/i.test(raw) || /empty reply/i.test(raw)) {
     return `${provider} returned an empty draft. Try regenerating, switching model, or shortening the prompt.`;
+  }
+  if (/tokens to keep from the initial prompt|n_keep|context length/i.test(raw)) {
+    return `${provider} rejected the draft request because the prompt was larger than the model context window. Try again; if it persists, raise the model context length in LM Studio or choose a larger-context model.`;
   }
   if (/prompt is empty/i.test(raw)) {
     return "Draft generation could not start because the prompt was empty.";
@@ -71,6 +74,9 @@ export function providerActionErrorMessage(error: unknown, settings: AppSettings
   if (/404\s+not found/i.test(raw)) {
     return `${provider} returned 404 Not Found. Check the provider URL and selected model in Settings > Providers, then try ${actionLabel} again.`;
   }
+  if (/tokens to keep from the initial prompt|n_keep|context length/i.test(raw)) {
+    return `${provider} rejected ${actionLabel} because the prompt was larger than the model context window. Try again; if it persists, raise the model context length in LM Studio or choose a larger-context model.`;
+  }
   if (/timed out after\s+(\d+)\s*ms/i.test(raw)) {
     const timeoutMatch = raw.match(/timed out after\s+(\d+)\s*ms/i);
     const seconds = timeoutMatch ? Math.round(Number(timeoutMatch[1]) / 1000) : undefined;
@@ -85,8 +91,8 @@ export function providerActionErrorMessage(error: unknown, settings: AppSettings
   if (/cli failed|exited with \d+/i.test(raw)) {
     return `${provider} exited before finishing ${actionLabel}. Check the selected model and provider login in Settings > Providers, then try again.`;
   }
-  if (/returned an empty/i.test(raw) || /empty response/i.test(raw) || /empty reply/i.test(raw)) {
-    return `${provider} returned an empty response. Try again, switch model, or shorten the brief.`;
+  if (/No content returned|returned an empty/i.test(raw) || /empty response/i.test(raw) || /empty reply/i.test(raw)) {
+    return `${provider} returned an empty response for ${actionLabel}. The app retried with a smaller prompt; try switching to a larger-context or stronger instruction-following model if it still happens.`;
   }
   return `${provider}: ${raw}`;
 }

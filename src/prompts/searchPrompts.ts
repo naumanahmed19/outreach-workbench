@@ -67,7 +67,7 @@ export function campaignDefaultSearchPrompt(campaign: Campaign) {
   const localBusinessOnly = isLocalBusinessOnlyCampaign(campaign);
   const topics = campaign.targetTopics.slice(0, 5).join(", ");
   const audience = campaign.targetAudience || campaign.description || "people in relevant discussion threads";
-  const targets = sourceTargetLabels(campaign).slice(0, 5).join(", ");
+  const targets = sourceTargetLabels(campaign, { includeUrls: false }).slice(0, 5).join(", ");
   return [
     localBusinessOnly
       ? `Find relevant local businesses for ${campaign.name}.`

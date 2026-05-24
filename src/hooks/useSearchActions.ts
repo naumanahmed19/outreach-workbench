@@ -34,6 +34,14 @@ function searchPromptContainsUrl(value: string) {
   return /(?:https?:\/\/|www\.)\S+|\b(?:facebook\.com|reddit\.com|redd\.it|stackoverflow\.com|news\.ycombinator\.com)\/\S+/i.test(value);
 }
 
+function stripSearchPromptUrls(value: string) {
+  return value
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, " ")
+    .replace(/\b(?:facebook\.com|reddit\.com|redd\.it|stackoverflow\.com|news\.ycombinator\.com)\/\S+/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function shouldPersistTraceEvent(event: PipelineProgressEvent) {
   return event.traceTitle || event.traceInput !== undefined || event.traceOutput !== undefined || event.traceMeta !== undefined;
 }
@@ -234,13 +242,15 @@ export function useSearchActions({
       useComposerSourceOverride?: boolean;
     },
   ) {
-    const trimmedPrompt = searchPrompt.trim();
+    const rawPrompt = searchPrompt.trim();
     const campaignForRun = campaignOverride || selectedCampaign;
     if (!campaignForRun) return;
-    if (trimmedPrompt && searchPromptContainsUrl(trimmedPrompt)) {
+    const promptHasUrl = Boolean(rawPrompt && searchPromptContainsUrl(rawPrompt));
+    if (promptHasUrl && !options?.preferLatest) {
       rejectUrlSearch(options?.targetSavedSearchId || activeSearchViewId);
       return;
     }
+    const trimmedPrompt = promptHasUrl ? stripSearchPromptUrls(rawPrompt) : rawPrompt;
     const isLatestCheck = options?.preferLatest || !trimmedPrompt;
     const currentState = stateRef.current;
     const selectedViewId = selectedSearchRunIdRef.current;

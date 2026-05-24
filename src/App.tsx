@@ -24,6 +24,7 @@ import { useProviderModels } from "./hooks/useProviderModels";
 import { useSearchActions } from "./hooks/useSearchActions";
 import { useSearchProgress } from "./hooks/useSearchProgress";
 import { useShellActions } from "./hooks/useShellActions";
+import { useThemePreference } from "./hooks/useThemePreference";
 import { sanitizeAppState } from "./lib/appState";
 import { copyTextWithFallback } from "./lib/clipboard";
 import { isNewSearchDraftId } from "./lib/searchDrafts";
@@ -68,7 +69,15 @@ export default function App() {
     openCodeModelStatus,
     availableOllamaModels,
     ollamaModelStatus,
-  } = useProviderModels({ loaded, provider: state.settings.provider });
+    availableLmStudioModels,
+    lmStudioModelStatus,
+    refreshProviderModels,
+  } = useProviderModels({
+    loaded,
+    provider: state.settings.provider,
+    compatibleBaseUrl: state.settings.openAiCompatibleBaseUrl,
+    compatibleApiKey: state.settings.openAiCompatibleApiKey,
+  });
   const [draftingOpportunityCounts] = useWorkbenchUiField("draftingOpportunityCounts");
   const [draftErrors] = useWorkbenchUiField("draftErrors");
   const [regeneratingCampaignTextField] = useWorkbenchUiField("regeneratingCampaignTextField");
@@ -93,6 +102,7 @@ export default function App() {
   } = useSearchProgress();
   const activeLLM = useMemo(() => createLLMProvider(state.settings), [state.settings]);
   const activeSearch = useMemo(() => createSearchProvider(state.settings), [state.settings]);
+  useThemePreference(state.settings.theme);
   useOpportunityAiAnalysis({ activeLLM });
   useOpportunitySummaryRefresh({ activeLLM });
   const selectedCampaign =
@@ -185,6 +195,36 @@ export default function App() {
   }, [availableOpenCodeModels, loaded]);
 
   useEffect(() => {
+    if (!loaded || !availableOllamaModels.length) return;
+    setState((current) => {
+      if (current.settings.provider !== "ollama") return current;
+      const nextModel = availableOllamaModels.includes(current.settings.llmModel)
+        ? current.settings.llmModel
+        : availableOllamaModels[0];
+      if (nextModel === current.settings.llmModel) return current;
+      return {
+        ...current,
+        settings: { ...current.settings, llmModel: nextModel },
+      };
+    });
+  }, [availableOllamaModels, loaded]);
+
+  useEffect(() => {
+    if (!loaded || !availableLmStudioModels.length) return;
+    setState((current) => {
+      if (current.settings.provider !== "lmstudio") return current;
+      const nextModel = availableLmStudioModels.includes(current.settings.llmModel)
+        ? current.settings.llmModel
+        : availableLmStudioModels[0];
+      if (nextModel === current.settings.llmModel) return current;
+      return {
+        ...current,
+        settings: { ...current.settings, llmModel: nextModel },
+      };
+    });
+  }, [availableLmStudioModels, loaded]);
+
+  useEffect(() => {
     if (!loaded || window.__TAURI_INTERNALS__) return;
     setState((current) => {
       if (current.settings.provider === "codex" || current.settings.searchProvider !== "codex_web_search") {
@@ -192,7 +232,7 @@ export default function App() {
       }
       return {
         ...current,
-        settings: { ...current.settings, searchProvider: "agent_search" },
+        settings: { ...current.settings, searchProvider: "api_search" },
       };
     });
   }, [loaded, state.settings.provider, state.settings.searchProvider]);
@@ -455,7 +495,7 @@ export default function App() {
                     onSkip={skipOpportunity}
                     onArchive={archiveOpportunity}
                     onOpen={openThread}
-                    openLabel={state.settings.browserBehavior === "copy_only" ? "Copy URL" : "Open thread"}
+                    openLabel="Open thread"
                     onCopyUrl={copyThreadUrl}
                     onCopyDraft={copyDraft}
                     onCopyPayload={copyDraftPayload}
@@ -513,7 +553,7 @@ export default function App() {
                       const opportunity = state.opportunities.find((item) => item.id === draft.opportunityId);
                       if (opportunity) await prepareManualReply(opportunity);
                     }}
-                    openLabel={state.settings.browserBehavior === "copy_only" ? "Copy URL" : "Open thread"}
+                    openLabel="Open thread"
                     onOpen={async (draft) => {
                       const opportunity = state.opportunities.find((item) => item.id === draft.opportunityId);
                       if (opportunity) await openThread(opportunity);
@@ -550,7 +590,10 @@ export default function App() {
                     openCodeStatus={openCodeModelStatus}
                     ollamaModels={availableOllamaModels}
                     ollamaStatus={ollamaModelStatus}
+                    lmStudioModels={availableLmStudioModels}
+                    lmStudioStatus={lmStudioModelStatus}
                     providerTestStatus={providerTestStatus}
+                    onRefreshModels={refreshProviderModels}
                     onUpdate={updateSettings}
                     onTestLLM={testLLMProvider}
                     onTestSearch={testSearchProvider}

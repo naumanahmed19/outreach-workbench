@@ -83,7 +83,7 @@ function createInitialUiState(): WorkbenchUiState {
     loaded: false,
     view: "overview",
     lastAppView: "overview",
-    activeSettingsSection: "general",
+    activeSettingsSection: "providers",
     activeCampaignSection: "overview",
     prompt: "",
     submittedPrompt: "",

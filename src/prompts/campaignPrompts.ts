@@ -1,5 +1,6 @@
 import type { Campaign, SearchSource } from "../types";
 import { campaignTypeOptions, campaignTypePromptContext } from "../data/campaignTypes";
+import { promptCampaignPayload } from "../lib/promptPayloads";
 import { sourceLabels } from "../lib/sourceTargets";
 import {
   localBusinessCampaignSuggestionPrompt,
@@ -110,7 +111,7 @@ User brief:
 ${input}
 
 Current campaign, if this is a refinement:
-${campaign ? JSON.stringify(campaign, null, 2) : "None"}`, options);
+${campaign ? JSON.stringify(promptCampaignPayload(campaign), null, 2) : "None"}`, options);
 }
 
 export function sourceTargetSuggestionPrompt(campaign: Campaign, source: SearchSource, extraContext?: string) {

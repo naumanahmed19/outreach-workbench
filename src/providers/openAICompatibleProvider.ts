@@ -1,11 +1,12 @@
 import type { LLMProvider } from "./interfaces";
 import type { AppSettings, Campaign, GlobalRule, OpportunityScore, OpportunityScoreContext, SearchResult, ThreadSnapshot } from "../types";
-import { defaultOpenAiModel, openAiApiBaseUrl } from "../data/appOptions";
+import { defaultOpenAiModel, lmStudioApiBaseUrl, ollamaApiBaseUrl, openAiApiBaseUrl } from "../data/appOptions";
 import { sanitizeCampaignSuggestion } from "../lib/campaignSuggestions";
 import { normalizeOpportunityScore } from "../lib/opportunityScoring";
 import { sanitizeSearchSuggestions } from "../lib/searchSuggestions";
 import { sourceQueryTerms } from "../lib/searchSourceContext";
 import { sourceTargetLabels } from "../lib/sourceTargets";
+import { normalizeOpenAiCompatibleBaseUrl } from "../lib/providerUrls";
 import {
   campaignSuggestionPrompt,
   draftReplyPrompt,
@@ -20,13 +21,71 @@ import {
 } from "../prompts";
 import { requestJson } from "./httpClient";
 
+type ChatMessageContent = string | Array<string | { text?: string; content?: string }> | null | undefined;
+
 interface ChatResponse {
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{
+    finish_reason?: string;
+    message?: {
+      content?: ChatMessageContent;
+      reasoning_content?: string;
+    };
+    text?: string;
+  }>;
   error?: { message?: string };
 }
 
 interface ModelsResponse {
   data?: Array<{ id?: string }>;
+}
+
+const lmStudioPromptCharLimit = 8000;
+const lmStudioRetryPromptCharLimit = 4500;
+const lmStudioMaxResponseTokens = 700;
+
+class EmptyChatResponseError extends Error {
+  constructor(
+    providerId: string,
+    model: string,
+    readonly finishReason?: string,
+  ) {
+    super(
+      `No content returned by ${providerId} from model "${model}"${
+        finishReason ? ` (finish reason: ${finishReason})` : ""
+      }.`,
+    );
+  }
+}
+
+function compactChatTextForContext(text: string, maxChars: number) {
+  if (text.length <= maxChars) return text;
+  const marker = "\n\n[Middle of prompt trimmed to fit the local model context window.]\n\n";
+  const available = Math.max(0, maxChars - marker.length);
+  const headLength = Math.ceil(available * 0.65);
+  const tailLength = Math.max(0, available - headLength);
+  return `${text.slice(0, headLength)}${marker}${text.slice(text.length - tailLength)}`;
+}
+
+function textFromMessageContent(content: ChatMessageContent) {
+  if (typeof content === "string") return content.trim();
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => {
+      if (typeof part === "string") return part;
+      return part?.text || part?.content || "";
+    })
+    .join("\n")
+    .trim();
+}
+
+function chatResponseContent(json: ChatResponse) {
+  const choice = json.choices?.[0];
+  const content = textFromMessageContent(choice?.message?.content);
+  return content || choice?.message?.reasoning_content?.trim() || choice?.text?.trim() || "";
+}
+
+function compatibleBaseUrl(settings: AppSettings, fallback: string) {
+  return normalizeOpenAiCompatibleBaseUrl(settings.openAiCompatibleBaseUrl, fallback);
 }
 
 function stripJsonFence(text: string) {
@@ -84,7 +143,7 @@ function providerDefaults(settings: AppSettings) {
   }
   if (settings.provider === "ollama") {
     return {
-      baseUrl: "http://localhost:11434/v1",
+      baseUrl: compatibleBaseUrl(settings, ollamaApiBaseUrl),
       model: settings.llmModel || "llama3.1",
       apiKey: settings.openAiCompatibleApiKey,
       requiresApiKey: false,
@@ -92,7 +151,7 @@ function providerDefaults(settings: AppSettings) {
   }
   if (settings.provider === "lmstudio") {
     return {
-      baseUrl: "http://localhost:1234/v1",
+      baseUrl: compatibleBaseUrl(settings, lmStudioApiBaseUrl),
       model: settings.llmModel || "local-model",
       apiKey: settings.openAiCompatibleApiKey,
       requiresApiKey: false,
@@ -137,24 +196,57 @@ export class OpenAICompatibleProvider implements LLMProvider {
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
     const model = await this.resolveModel();
-    const json = await requestJson<ChatResponse>(`${this.baseUrl}/chat/completions`, {
+    const userPrompt = this.lmStudioPromptFor(user, system, lmStudioPromptCharLimit);
+    const json = await this.chatRequest(headers, model, system, userPrompt, temperature);
+
+    if (json.error?.message) throw new Error(json.error.message);
+    const content = chatResponseContent(json);
+    if (content) return content;
+
+    if (this.settings.provider === "lmstudio") {
+      const retryPrompt = this.lmStudioPromptFor(user, system, lmStudioRetryPromptCharLimit);
+      if (retryPrompt !== userPrompt) {
+        const retryJson = await this.chatRequest(headers, model, system, retryPrompt, temperature);
+        if (retryJson.error?.message) throw new Error(retryJson.error.message);
+        const retryContent = chatResponseContent(retryJson);
+        if (retryContent) return retryContent;
+        throw new EmptyChatResponseError(this.id, model, retryJson.choices?.[0]?.finish_reason);
+      }
+    }
+
+    throw new EmptyChatResponseError(this.id, model, json.choices?.[0]?.finish_reason);
+  }
+
+  private lmStudioPromptFor(user: string, system: string, limit: number) {
+    if (this.settings.provider !== "lmstudio") return user;
+    return compactChatTextForContext(user, Math.max(3000, limit - system.length));
+  }
+
+  private async chatRequest(
+    headers: Record<string, string>,
+    model: string,
+    system: string,
+    user: string,
+    temperature: number,
+  ) {
+    const body: Record<string, unknown> = {
+      model,
+      temperature,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    };
+    if (this.settings.provider === "lmstudio") {
+      body.max_tokens = lmStudioMaxResponseTokens;
+    }
+
+    return requestJson<ChatResponse>(`${this.baseUrl}/chat/completions`, {
       method: "POST",
       headers,
       timeoutMs: this.timeoutMs,
-      body: {
-        model,
-        temperature,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-      },
+      body,
     });
-
-    if (json.error?.message) throw new Error(json.error.message);
-    const content = json.choices?.[0]?.message?.content?.trim();
-    if (!content) throw new Error(`No content returned by ${this.id}. Check model "${model}".`);
-    return content;
   }
 
   private async resolveModel() {

@@ -7,6 +7,7 @@ import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuTrigger } from "
 import { createTooltipHandle, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { CampaignIconAvatar } from "../components/campaign/campaign-icon";
 import { OpportunityAnalysisActivityIndicator } from "../components/opportunities/opportunity-analysis-activity";
+import { OpportunityAiAnalysisBanner } from "../components/opportunities/opportunity-ai-analysis-banner";
 import { OpportunityListItem } from "../components/opportunities/opportunity-list-item";
 import { ThreadDetail } from "../components/opportunities/thread-detail";
 import { BreadcrumbHeader } from "../components/layout/breadcrumb-header";
@@ -248,6 +249,18 @@ export function InboxWorkspace({
     });
   }
 
+  function startInboxAiAnalysis(opportunityIds: string[]) {
+    if (!campaign || !opportunityIds.length) return;
+    const firstOpportunity = (analysisOpportunities || opportunities).find((opportunity) =>
+      opportunityIds.includes(opportunity.id),
+    );
+    setPendingAiAnalysisPrompt({
+      campaignId: campaign.id,
+      searchRunId: firstOpportunity?.searchRunId || latestRun?.id || "",
+      opportunityIds,
+    });
+  }
+
   function useSearchRecommendation(query: string) {
     setPrompt(query);
     window.requestAnimationFrame(() => composerRef.current?.focus());
@@ -329,151 +342,157 @@ export function InboxWorkspace({
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-bl-lg bg-background">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {!shouldShowSearchComposer ? (
-            <div className="shrink-0 border-b bg-background/95 px-4 py-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-3">
-                  <ResultsFilterMenu
-                    sourceOptions={sourceOptions}
-                    sourceFilter={sourceFilter}
-                    riskFilter={riskFilter}
-                    statusFilter={statusFilter}
-                    websiteFilter={websiteFilter}
-                    showWebsiteFilter={sourceOptions.includes("Local Businesses") || websiteFilter !== "all"}
-                    hideWeakResults={hideWeakResults}
-                    onSourceFilter={onSourceFilter}
-                    onRiskFilter={onRiskFilter}
-                    onStatusFilter={onStatusFilter}
-                    onWebsiteFilter={onWebsiteFilter}
-                    onHideWeakResults={onHideWeakResults}
-                  />
-                  <span
-                    className="inline-flex min-w-0"
-                    onFocusCapture={openCountsTooltip}
-                    onBlurCapture={closeCountsTooltip}
-                    onClick={openCountsTooltipAfterPress}
-                    onPointerDownCapture={openCountsTooltipAfterPress}
-                    onMouseEnter={openCountsTooltip}
-                    onMouseLeave={closeCountsTooltip}
-                  >
-                    <TooltipProvider delay={250}>
-                      <Tooltip handle={countsTooltipHandle}>
-                        <TooltipTrigger
-                          handle={countsTooltipHandle}
-                          id={countsTooltipTriggerId}
-                          type="button"
-                          className="flex h-auto min-w-0 items-center gap-2 truncate rounded-sm border-0 bg-transparent p-0 text-left text-xs text-muted-foreground shadow-none hover:text-foreground"
-                        >
-                          <span className="truncate">{opportunities.length} visible</span>
-                          <span className="h-1 w-1 shrink-0 rounded-full bg-muted-foreground/40" />
-                          <span className="truncate">{totalOpportunityCount} total</span>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom" align="start">
-                          Visible opportunities after filters. Total is the saved pool for this view.
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <ButtonGroup>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-label="Draft all visible replies"
-                      title={`Draft all visible (${visibleDraftCount})`}
-                      className="h-8 px-2.5 text-xs"
-                      disabled={isRunning || visibleDraftCount === 0}
-                      onClick={() => onDraftVisible()}
-                    >
-                      <MessageSquareText className="h-4 w-4" aria-hidden="true" />
-                      Draft
-                    </Button>
-                    <Menu>
-                      <MenuTrigger
-                        render={
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            aria-label="Draft reply options"
-                            title="Draft reply options"
-                            className="h-8 w-8"
-                            disabled={isRunning || visibleDraftCount === 0}
-                          >
-                            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                          </Button>
-                        }
+              <>
+                <div className="shrink-0 border-b bg-background/95 px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <ResultsFilterMenu
+                        sourceOptions={sourceOptions}
+                        sourceFilter={sourceFilter}
+                        riskFilter={riskFilter}
+                        statusFilter={statusFilter}
+                        websiteFilter={websiteFilter}
+                        showWebsiteFilter={sourceOptions.includes("Local Businesses") || websiteFilter !== "all"}
+                        hideWeakResults={hideWeakResults}
+                        onSourceFilter={onSourceFilter}
+                        onRiskFilter={onRiskFilter}
+                        onStatusFilter={onStatusFilter}
+                        onWebsiteFilter={onWebsiteFilter}
+                        onHideWeakResults={onHideWeakResults}
                       />
-                      <MenuContent align="end" className="w-52">
-                        <MenuGroup>
-                          <MenuLabel>Draft replies</MenuLabel>
-                          <MenuItem onClick={() => onDraftVisible()} label={`Draft all visible (${visibleDraftCount})`}>
-                            <MessageSquareText className="h-4 w-4" />
-                            <span>All visible ({visibleDraftCount})</span>
-                          </MenuItem>
-                          {draftThresholds.map((threshold) => {
-                            const count = visibleDraftCountAbove(threshold);
-                            return (
-                              <MenuItem
-                                key={threshold}
-                                disabled={count === 0}
-                                onClick={() => onDraftVisible({ minFitScore: threshold })}
-                                label={`Draft score greater than ${threshold} (${count})`}
-                              >
-                                <MessageSquareText className="h-4 w-4" />
-                                <span>Score &gt; {threshold} ({count})</span>
-                              </MenuItem>
-                            );
-                          })}
-                        </MenuGroup>
-                      </MenuContent>
-                    </Menu>
-                  </ButtonGroup>
-                  {archivedOpportunityCount ? (
-                    <Menu>
-                      <MenuTrigger
-                        type="button"
-                        aria-label="More inbox actions"
-                        title="More inbox actions"
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border bg-background text-muted-foreground transition hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-                        disabled={isRunning}
+                      <span
+                        className="inline-flex min-w-0"
+                        onFocusCapture={openCountsTooltip}
+                        onBlurCapture={closeCountsTooltip}
+                        onClick={openCountsTooltipAfterPress}
+                        onPointerDownCapture={openCountsTooltipAfterPress}
+                        onMouseEnter={openCountsTooltip}
+                        onMouseLeave={closeCountsTooltip}
                       >
-                        <Ellipsis className="h-4 w-4" aria-hidden="true" />
-                      </MenuTrigger>
-                      <MenuContent align="end">
-                        <MenuGroup>
-                          <MenuItem
-                            onClick={onRequestArchivedCleanup}
-                            label={`Remove archived (${archivedOpportunityCount})`}
-                            className="text-destructive data-[highlighted]:bg-destructive/10"
+                        <TooltipProvider delay={250}>
+                          <Tooltip handle={countsTooltipHandle}>
+                            <TooltipTrigger
+                              handle={countsTooltipHandle}
+                              id={countsTooltipTriggerId}
+                              type="button"
+                              className="flex h-auto min-w-0 items-center gap-2 truncate rounded-sm border-0 bg-transparent p-0 text-left text-xs text-muted-foreground shadow-none hover:text-foreground"
+                            >
+                              <span className="truncate">{opportunities.length} visible</span>
+                              <span className="h-1 w-1 shrink-0 rounded-full bg-muted-foreground/40" />
+                              <span className="truncate">{totalOpportunityCount} total</span>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom" align="start">
+                              Visible opportunities after filters. Total is the saved pool for this view.
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <ButtonGroup>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label="Draft all visible replies"
+                          title={`Draft all visible (${visibleDraftCount})`}
+                          className="h-8 px-2.5 text-xs"
+                          disabled={isRunning || visibleDraftCount === 0}
+                          onClick={() => onDraftVisible()}
+                        >
+                          <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+                          Draft
+                        </Button>
+                        <Menu>
+                          <MenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                aria-label="Draft reply options"
+                                title="Draft reply options"
+                                className="h-8 w-8"
+                                disabled={isRunning || visibleDraftCount === 0}
+                              >
+                                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                              </Button>
+                            }
+                          />
+                          <MenuContent align="end" className="w-52">
+                            <MenuGroup>
+                              <MenuLabel>Draft replies</MenuLabel>
+                              <MenuItem onClick={() => onDraftVisible()} label={`Draft all visible (${visibleDraftCount})`}>
+                                <MessageSquareText className="h-4 w-4" />
+                                <span>All visible ({visibleDraftCount})</span>
+                              </MenuItem>
+                              {draftThresholds.map((threshold) => {
+                                const count = visibleDraftCountAbove(threshold);
+                                return (
+                                  <MenuItem
+                                    key={threshold}
+                                    disabled={count === 0}
+                                    onClick={() => onDraftVisible({ minFitScore: threshold })}
+                                    label={`Draft score greater than ${threshold} (${count})`}
+                                  >
+                                    <MessageSquareText className="h-4 w-4" />
+                                    <span>Score &gt; {threshold} ({count})</span>
+                                  </MenuItem>
+                                );
+                              })}
+                            </MenuGroup>
+                          </MenuContent>
+                        </Menu>
+                      </ButtonGroup>
+                      {archivedOpportunityCount ? (
+                        <Menu>
+                          <MenuTrigger
+                            type="button"
+                            aria-label="More inbox actions"
+                            title="More inbox actions"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border bg-background text-muted-foreground transition hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                            disabled={isRunning}
                           >
-                            <Trash2 className="h-4 w-4" />
-                            <span>Remove archived ({archivedOpportunityCount})</span>
-                          </MenuItem>
-                        </MenuGroup>
-                      </MenuContent>
-                    </Menu>
-                  ) : null}
-                  <ResultsSortMenu resultSort={resultSort} onResultSort={onResultSort} />
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="outline"
-                    aria-label={isRunning ? "Checking latest opportunities" : "Check latest opportunities"}
-                    title={
-                      isRunning
-                        ? "Checking latest opportunities..."
-                        : "Check latest using the saved search angle. Adds only new unseen thread URLs."
-                    }
-                    disabled={isRunning || !latestRun?.originalPrompt}
-                    onClick={onRetrySearch}
-                  >
-                    {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
-                  </Button>
+                            <Ellipsis className="h-4 w-4" aria-hidden="true" />
+                          </MenuTrigger>
+                          <MenuContent align="end">
+                            <MenuGroup>
+                              <MenuItem
+                                onClick={onRequestArchivedCleanup}
+                                label={`Remove archived (${archivedOpportunityCount})`}
+                                className="text-destructive data-[highlighted]:bg-destructive/10"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                                <span>Remove archived ({archivedOpportunityCount})</span>
+                              </MenuItem>
+                            </MenuGroup>
+                          </MenuContent>
+                        </Menu>
+                      ) : null}
+                      <ResultsSortMenu resultSort={resultSort} onResultSort={onResultSort} />
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="outline"
+                        aria-label={isRunning ? "Checking latest opportunities" : "Check latest opportunities"}
+                        title={
+                          isRunning
+                            ? "Checking latest opportunities..."
+                            : "Check latest using the saved search angle. Adds only new unseen thread URLs."
+                        }
+                        disabled={isRunning || !latestRun?.originalPrompt}
+                        onClick={onRetrySearch}
+                      >
+                        {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
+                      </Button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
+                <OpportunityAiAnalysisBanner
+                  opportunities={analysisOpportunities || opportunities}
+                  onStartAnalysis={startInboxAiAnalysis}
+                />
+              </>
             ) : null}
 
             <div className="scrollbar-soft min-h-0 flex-1 overflow-y-auto">

@@ -38,7 +38,7 @@ export async function requestJson<T>(url: string, options: JsonRequestOptions = 
   try {
     const response = await fetch(requestUrl, {
       method: options.method || "GET",
-      headers: usingDevProxy ? undefined : options.headers,
+      headers: options.headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: controller.signal,
     });

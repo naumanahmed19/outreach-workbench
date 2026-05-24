@@ -40,7 +40,10 @@ export function SettingsScreen({
   openCodeStatus,
   ollamaModels,
   ollamaStatus,
+  lmStudioModels,
+  lmStudioStatus,
   providerTestStatus,
+  onRefreshModels,
   onUpdate,
   onTestLLM,
   onTestSearch,
@@ -57,7 +60,10 @@ export function SettingsScreen({
   openCodeStatus: string;
   ollamaModels: string[];
   ollamaStatus: string;
+  lmStudioModels: string[];
+  lmStudioStatus: string;
   providerTestStatus: string;
+  onRefreshModels?: () => void;
   onUpdate: (settings: Partial<AppSettings>) => void;
   onTestLLM: () => void;
   onTestSearch: () => void;
@@ -74,36 +80,6 @@ export function SettingsScreen({
       <SectionHeader title={section.label} description={section.description} />
       <div className="scrollbar-soft min-h-0 flex-1 overflow-y-auto px-5 py-8">
         <div className="mx-auto grid w-full max-w-[800px] gap-7">
-          {activeSection === "general" ? (
-            <SettingsPanel title="General">
-              <SettingsRow title="Browser behavior" description="Choose what happens when opening discussion threads.">
-                <SettingsSelect
-                  value={settings.browserBehavior}
-                  onChange={(event) => onUpdate({ browserBehavior: event.target.value as AppSettings["browserBehavior"] })}
-                >
-                  <option value="system">Open with system browser</option>
-                  <option value="copy_only">Copy only</option>
-                </SettingsSelect>
-              </SettingsRow>
-              <SettingsRow title="Request timeout" description="Maximum time local provider requests can run before stopping.">
-                <SettingsInput
-                  type="number"
-                  value={settings.requestTimeoutMs}
-                  onChange={(event) => onUpdate({ requestTimeoutMs: Number(event.target.value) })}
-                />
-              </SettingsRow>
-              <SettingsRow title="Manual final submit" description="Keep final posting in your hands. Automation never submits a final reply.">
-                <SettingsToggle
-                  checked={settings.requireManualFinalSubmit}
-                  onCheckedChange={(requireManualFinalSubmit) => onUpdate({ requireManualFinalSubmit })}
-                />
-              </SettingsRow>
-              <SettingsRow title="Local database location" description="Where this workspace stores app data on this computer.">
-                <SettingsInput readOnly value={settings.databaseLocation} className="max-w-80" />
-              </SettingsRow>
-            </SettingsPanel>
-          ) : null}
-
           {activeSection === "providers" ? (
             <SettingsPanel title="Providers">
               <SettingsRow title="LLM provider" description="Choose which model provider fills campaigns and drafts replies.">
@@ -127,8 +103,18 @@ export function SettingsScreen({
                   openCodeStatus={openCodeStatus}
                   ollamaModels={ollamaModels}
                   ollamaStatus={ollamaStatus}
+                  lmStudioModels={lmStudioModels}
+                  lmStudioStatus={lmStudioStatus}
                   onChange={(model) => onUpdate({ llmModel: model })}
+                  onRefresh={onRefreshModels}
                   controlClassName="w-full min-w-52 max-w-[420px] justify-between"
+                />
+              </SettingsRow>
+              <SettingsRow title="Request timeout" description="Maximum time provider requests can run before stopping.">
+                <SettingsInput
+                  type="number"
+                  value={settings.requestTimeoutMs}
+                  onChange={(event) => onUpdate({ requestTimeoutMs: Number(event.target.value) })}
                 />
               </SettingsRow>
               <SettingsRow
@@ -267,6 +253,7 @@ export function SettingsScreen({
                   value={settings.theme}
                   options={[
                     { value: "light", label: "Light" },
+                    { value: "dark", label: "Dark" },
                     { value: "system", label: "System" },
                   ]}
                   onChange={(theme) => onUpdate({ theme })}

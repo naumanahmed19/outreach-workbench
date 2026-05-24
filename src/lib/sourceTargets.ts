@@ -155,13 +155,17 @@ export function sourceTargetsForSource(campaign: Pick<Campaign, "sourceTargets">
   return (campaign?.sourceTargets || []).filter((target) => target.enabled !== false && target.source === source);
 }
 
-export function sourceTargetLabels(campaign?: Pick<Campaign, "sourceTargets"> & Partial<Pick<Campaign, "enabledSearchSources">>) {
+export function sourceTargetLabels(
+  campaign?: Pick<Campaign, "sourceTargets"> & Partial<Pick<Campaign, "enabledSearchSources">>,
+  options: { includeUrls?: boolean } = {},
+) {
   const enabled = new Set(campaign?.enabledSearchSources?.length ? campaign.enabledSearchSources : allSearchSources);
+  const includeUrls = options.includeUrls !== false;
   return uniqueStrings(
     (campaign?.sourceTargets || [])
       .filter((target) => target.enabled !== false)
       .filter((target) => enabled.has(target.source))
-      .flatMap((target) => [target.label, ...(target.tags || []), target.url || ""])
+      .flatMap((target) => [target.label, ...(target.tags || []), ...(includeUrls ? [target.url || ""] : [])])
       .filter(Boolean),
   );
 }

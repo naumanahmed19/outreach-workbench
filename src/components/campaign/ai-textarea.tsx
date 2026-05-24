@@ -1,9 +1,8 @@
 import * as React from "react";
-import { Loader2 } from "lucide-react";
+import { Bot, Loader2 } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
-import { CopilotIcon } from "../ui/copilot-icon";
 import { Field } from "../ui/field";
 import {
   Popover,
@@ -75,7 +74,7 @@ export const AiTextarea = React.forwardRef<HTMLTextAreaElement, AiTextareaProps>
                     {isRegenerating ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <CopilotIcon className="h-3.5 w-3.5" />
+                      <Bot className="h-3.5 w-3.5" />
                     )}
                   </Button>
                 }
@@ -104,7 +103,7 @@ export const AiTextarea = React.forwardRef<HTMLTextAreaElement, AiTextareaProps>
                       {isRegenerating ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <CopilotIcon className="h-3.5 w-3.5" />
+                        <Bot className="h-3.5 w-3.5" />
                       )}
                       Regenerate
                     </Button>

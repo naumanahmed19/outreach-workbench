@@ -23,7 +23,6 @@ const campaignCreateStepLabels: Record<CampaignCreateStep, string> = {
 };
 
 const settingsSectionLabels: Record<SettingsSectionKey, string> = {
-  general: "General",
   providers: "Providers",
   search: "Search",
   appearance: "Appearance",

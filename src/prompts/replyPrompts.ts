@@ -1,4 +1,5 @@
 import type { Campaign, GlobalRule, ThreadSnapshot } from "../types";
+import { promptCampaignPayload, promptThreadPayload } from "../lib/promptPayloads";
 import { appendPromptSuffix, campaignTypeContextLine, enabledRulesJson, type PromptBuildOptions } from "./promptHelpers";
 
 export interface RewriteDraftContext {
@@ -55,7 +56,7 @@ export function rewriteDraftContextBlock(context?: RewriteDraftContext) {
 
   return [
     "Rewrite context:",
-    context.thread ? `Thread:\n${JSON.stringify(context.thread, null, 2)}` : "",
+    context.thread ? `Thread:\n${JSON.stringify(promptThreadPayload(context.thread, 2200), null, 2)}` : "",
     context.campaign
       ? campaignReplyGuidance(context.campaign, context.rules || [])
       : context.rules?.length
@@ -80,10 +81,10 @@ Use a helpful, low-pressure tone and keep it suitable for email, a contact form,
 If the campaign has allowed links, include at most one only when it directly supports the offer.
 
 Lead:
-${JSON.stringify(thread, null, 2)}
+${JSON.stringify(promptThreadPayload(thread), null, 2)}
 
 Campaign:
-${JSON.stringify(campaign, null, 2)}
+${JSON.stringify(promptCampaignPayload(campaign), null, 2)}
 
 ${campaignReplyGuidance(campaign, rules)}`, options);
   }
@@ -94,10 +95,10 @@ Return reply text only. Never auto-submit. Make the answer useful even without a
 Use the campaign reply guidance below when deciding whether to include a link.
 
 Thread:
-${JSON.stringify(thread, null, 2)}
+${JSON.stringify(promptThreadPayload(thread), null, 2)}
 
 Campaign:
-${JSON.stringify(campaign, null, 2)}
+${JSON.stringify(promptCampaignPayload(campaign), null, 2)}
 
 ${campaignReplyGuidance(campaign, rules)}`, options);
 }

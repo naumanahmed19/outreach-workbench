@@ -2,6 +2,7 @@ import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react
 import { cn } from "../../lib/utils";
 import { Input } from "../ui/input";
 import { Select } from "../ui/select";
+import { Switch } from "../ui/switch";
 
 export function SettingsPanel({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -55,24 +56,7 @@ export function SettingsToggle({
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={checked}
-      className={cn(
-        "relative h-6 w-11 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        checked ? "bg-blue-500" : "bg-muted",
-      )}
-      onClick={() => onCheckedChange(!checked)}
-    >
-      <span
-        className={cn(
-          "absolute top-1 h-4 w-4 rounded-full bg-background shadow-sm transition-transform",
-          checked ? "translate-x-6" : "translate-x-1",
-        )}
-      />
-    </button>
-  );
+  return <Switch checked={checked} onCheckedChange={onCheckedChange} />;
 }
 
 export function SettingsSegmented<T extends string>({

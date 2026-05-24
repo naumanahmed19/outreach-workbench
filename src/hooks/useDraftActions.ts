@@ -354,17 +354,12 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
   }
 
   async function openThread(opportunity: Opportunity) {
-    const copyOnly = state.settings.browserBehavior === "copy_only";
-    if (copyOnly) {
-      await browserProvider.copyDraftToClipboard(opportunity.url);
-    } else {
-      await browserProvider.openUrl(opportunity.url);
-    }
+    await browserProvider.openUrl(opportunity.url);
     const now = nowIso();
     commit((current) => ({
       ...current,
       opportunities: current.opportunities.map((item) =>
-        item.id === opportunity.id ? { ...item, status: copyOnly ? "copied" : "opened", updatedAt: now } : item,
+        item.id === opportunity.id ? { ...item, status: "opened", updatedAt: now } : item,
       ),
     }));
     addHistory({
@@ -372,7 +367,7 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
       opportunityId: opportunity.id,
       threadTitle: opportunity.title,
       url: opportunity.url,
-      action: copyOnly ? "copied" : "opened",
+      action: "opened",
     });
   }
 
@@ -450,9 +445,7 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
 
     const now = nowIso();
     await browserProvider.copyDraftToClipboard(draft.draftText);
-    if (state.settings.browserBehavior === "system") {
-      await browserProvider.openUrl(opportunity.url);
-    }
+    await browserProvider.openUrl(opportunity.url);
 
     commit((current) => ({
       ...current,
@@ -460,9 +453,7 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
         item.id === draft.id ? { ...item, status: "copied", updatedAt: now } : item,
       ),
       opportunities: current.opportunities.map((item) =>
-        item.id === opportunity.id
-          ? { ...item, status: state.settings.browserBehavior === "system" ? "opened" : "copied", updatedAt: now }
-          : item,
+        item.id === opportunity.id ? { ...item, status: "opened", updatedAt: now } : item,
       ),
       linkUsage: addLinkUsageFromDraft(current, draft, now),
     }));
@@ -475,15 +466,13 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
       action: "copied",
       wording: draft.draftText,
     });
-    if (state.settings.browserBehavior === "system") {
-      addHistory({
-        campaignId: draft.campaignId,
-        opportunityId: draft.opportunityId,
-        threadTitle: draft.threadTitle,
-        url: opportunity.url,
-        action: "opened",
-      });
-    }
+    addHistory({
+      campaignId: draft.campaignId,
+      opportunityId: draft.opportunityId,
+      threadTitle: draft.threadTitle,
+      url: opportunity.url,
+      action: "opened",
+    });
   }
 
   function approveDraft(draft: Draft) {

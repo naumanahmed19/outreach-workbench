@@ -1,6 +1,8 @@
 import {
   defaultOpenAiModel,
   fallbackCodexModelOptions,
+  lmStudioApiBaseUrl,
+  ollamaApiBaseUrl,
   providerOptions,
   searchDateRangeOptions,
   searchProviderOptions,
@@ -20,6 +22,12 @@ export function defaultModelForProvider(provider: ProviderKind) {
   if (provider === "ollama") return "llama3.1";
   if (provider === "opencode") return "opencode/big-pickle";
   return "local-model";
+}
+
+function defaultCompatibleBaseUrlForProvider(provider: ProviderKind) {
+  if (provider === "ollama") return ollamaApiBaseUrl;
+  if (provider === "lmstudio") return lmStudioApiBaseUrl;
+  return "";
 }
 
 function isProviderKind(value: unknown): value is ProviderKind {
@@ -64,7 +72,7 @@ export function sanitizeSettings(settings: AppSettings, codexModels = fallbackCo
       ? "codex_web_search"
       : isSearchProviderKind(settings.searchProvider)
         ? settings.searchProvider
-        : "agent_search";
+        : "api_search";
   const llmModel =
     provider === "codex"
       ? visibleCodexModels.includes(settings.llmModel)
@@ -78,17 +86,32 @@ export function sanitizeSettings(settings: AppSettings, codexModels = fallbackCo
     : 18;
   const searchDateRange = isSearchDateRange(settings.searchDateRange) ? settings.searchDateRange : "year";
   const searchSort = isSearchSort(settings.searchSort) ? settings.searchSort : "relevance";
+  const currentCompatibleBaseUrl =
+    typeof settings.openAiCompatibleBaseUrl === "string" ? settings.openAiCompatibleBaseUrl : "";
+  const comparableCompatibleBaseUrl = currentCompatibleBaseUrl.replace(/\/$/, "");
+  const openAiCompatibleBaseUrl =
+    provider === "lmstudio" && (!currentCompatibleBaseUrl || comparableCompatibleBaseUrl === ollamaApiBaseUrl)
+      ? lmStudioApiBaseUrl
+      : provider === "ollama" && !currentCompatibleBaseUrl
+        ? ollamaApiBaseUrl
+        : currentCompatibleBaseUrl;
 
   return {
-    ...settings,
     provider,
     openAiApiKey: typeof settings.openAiApiKey === "string" ? settings.openAiApiKey : "",
+    openAiCompatibleApiKey:
+      typeof settings.openAiCompatibleApiKey === "string" ? settings.openAiCompatibleApiKey : "",
+    openAiCompatibleBaseUrl,
+    googlePlacesApiKey: typeof settings.googlePlacesApiKey === "string" ? settings.googlePlacesApiKey : "",
     searchProvider,
     llmModel,
     localBusinessDefaultLocation: typeof settings.localBusinessDefaultLocation === "string" ? settings.localBusinessDefaultLocation : "",
+    requestTimeoutMs: typeof settings.requestTimeoutMs === "number" ? settings.requestTimeoutMs : 45000,
     maxSearchResults,
     searchDateRange,
     searchSort,
+    theme: settings.theme === "dark" || settings.theme === "system" ? settings.theme : "light",
+    enableAiScoring: settings.enableAiScoring === true,
   };
 }
 
@@ -151,8 +174,12 @@ export function normalizeSettingsUpdate(
   const normalized: Partial<AppSettings> = { ...next };
 
   if (next.provider) {
-    if (provider !== previousProvider && !next.llmModel && (provider === "openai" || previousProvider === "openai")) {
+    if (provider !== previousProvider && !next.llmModel && provider !== "codex") {
       normalized.llmModel = defaultModelForProvider(provider);
+    }
+    const defaultCompatibleBaseUrl = defaultCompatibleBaseUrlForProvider(provider);
+    if (provider !== previousProvider && defaultCompatibleBaseUrl && !next.openAiCompatibleBaseUrl) {
+      normalized.openAiCompatibleBaseUrl = defaultCompatibleBaseUrl;
     }
     if (provider === "codex" && !visibleCodexModels.includes(model)) {
       normalized.llmModel = visibleCodexModels[0];
@@ -164,7 +191,7 @@ export function normalizeSettingsUpdate(
       normalized.llmModel = defaultModelForProvider(provider);
     }
     if (previousProvider === "codex" && provider !== "codex" && current.searchProvider === "codex_web_search") {
-      normalized.searchProvider = "agent_search";
+      normalized.searchProvider = "api_search";
     }
   }
 

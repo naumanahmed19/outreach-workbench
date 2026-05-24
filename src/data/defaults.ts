@@ -1,5 +1,6 @@
 import type { AppSettings, AppState, Campaign, GlobalRule, SearchSource } from "../types";
 import { defaultCampaignType } from "./campaignTypes";
+import { ollamaApiBaseUrl } from "./appOptions";
 import { defaultFacebookCaptureMode } from "../lib/facebookCapture";
 import { defaultLocalLeadFilters } from "../lib/localLeadFilters";
 import { createId, nowIso } from "../lib/utils";
@@ -143,20 +144,17 @@ export const defaultGlobalRules: GlobalRule[] = [
 export const defaultSettings: AppSettings = {
   provider: "ollama",
   openAiApiKey: "",
-  openAiCompatibleBaseUrl: "http://localhost:11434/v1",
+  openAiCompatibleBaseUrl: ollamaApiBaseUrl,
   openAiCompatibleApiKey: "",
   googlePlacesApiKey: "",
   localBusinessDefaultLocation: "",
   llmModel: "qwen3-coder:latest",
   requestTimeoutMs: 45000,
-  searchProvider: "agent_search",
+  searchProvider: "api_search",
   maxSearchResults: 18,
   searchDateRange: "year",
   searchSort: "relevance",
-  browserBehavior: "system",
-  databaseLocation: "App data folder / outreach-workbench.sqlite3",
   theme: "light",
-  requireManualFinalSubmit: true,
   enableAiScoring: false,
 };
 

@@ -1,5 +1,6 @@
 import type { Campaign, GlobalRule } from "../types";
 import { campaignTypePromptContext } from "../data/campaignTypes";
+import { promptRulesPayload } from "../lib/promptPayloads";
 
 export interface PromptBuildOptions {
   includeJsonReminder?: boolean;
@@ -31,7 +32,7 @@ export function campaignTypeContextLine(campaign: Campaign) {
 }
 
 export function enabledRulesJson(rules: GlobalRule[] = []) {
-  return JSON.stringify(rules.filter((rule) => rule.enabled), null, 2);
+  return JSON.stringify(promptRulesPayload(rules), null, 2);
 }
 
 export function appendPromptSuffix(prompt: string, options: PromptBuildOptions = {}) {

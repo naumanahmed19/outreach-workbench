@@ -69,7 +69,6 @@ export const settingsSections: Array<{
   description: string;
   icon: LucideIcon;
 }> = [
-  { key: "general", label: "General", description: "Local behavior and database.", icon: SlidersHorizontal },
   { key: "providers", label: "Providers", description: "LLM provider and model setup.", icon: ServerCog },
   { key: "search", label: "Search", description: "Search provider, range, and scoring.", icon: Search },
   { key: "appearance", label: "Appearance", description: "Theme preferences.", icon: Palette },
@@ -114,6 +113,8 @@ export const providerOptions: ProviderKind[] = [
 ];
 
 export const openAiApiBaseUrl = "https://api.openai.com/v1";
+export const ollamaApiBaseUrl = "http://localhost:11434/v1";
+export const lmStudioApiBaseUrl = "http://localhost:1234/v1";
 export const defaultOpenAiModel = "gpt-4.1-mini";
 export const fallbackCodexModelOptions = ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex", "gpt-5.2"];
 

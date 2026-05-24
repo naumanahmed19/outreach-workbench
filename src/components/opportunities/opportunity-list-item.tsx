@@ -77,6 +77,7 @@ export function OpportunityListItem({
   onStartAiAnalysis?: (opportunity: Opportunity) => void;
 }) {
   const isReviewMode = actionMode === "review";
+  const isUnread = opportunity.status === "new";
   const showAiAnalysisButton = Boolean(selected && onStartAiAnalysis && opportunityNeedsAiAnalysis(opportunity));
 
   return (
@@ -86,9 +87,14 @@ export function OpportunityListItem({
       onClick={(event) => selectOpportunityFromRow(event, opportunity, onSelect)}
       onKeyDown={(event) => selectOpportunityFromKeyboard(event, opportunity, onSelect)}
       className={cn(
-        "grid w-full grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-3 text-left text-sm transition",
-        onSelect && "cursor-pointer hover:bg-muted/45",
+        "grid w-full grid-cols-[minmax(0,1fr)_auto] gap-4 border-l-2 border-l-transparent px-4 py-3 text-left text-sm transition",
+        onSelect && "cursor-pointer",
+        onSelect && !selected && !isUnread && "hover:bg-muted/45",
+        isUnread &&
+          !selected &&
+          "border-l-blue-500 bg-blue-50/70 hover:bg-blue-50/90 dark:border-l-blue-400 dark:bg-blue-950/25 dark:hover:bg-blue-950/35",
         selected && "bg-accent/50",
+        isUnread && selected && "border-l-blue-500 dark:border-l-blue-400",
         className,
       )}
     >
@@ -96,7 +102,8 @@ export function OpportunityListItem({
         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <SourceIcon source={opportunity.source} />
           <OpportunityContentKindIcon contentKind={opportunity.contentKind} />
-          <span className="min-w-0 truncate font-medium">{opportunity.title}</span>
+          <span className={cn("min-w-0 truncate", isUnread ? "font-semibold" : "font-medium")}>{opportunity.title}</span>
+          {isUnread ? <DotMetric label="unread" dotClassName={statusDotClass(opportunity.status)} /> : null}
           <OpportunityAnalysisBadge opportunity={opportunity} />
           <RiskDotMetric label={opportunity.riskLabel} />
           {opportunity.status !== "new" ? (

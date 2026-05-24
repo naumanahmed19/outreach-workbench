@@ -65,7 +65,7 @@ export type CampaignType =
   | "brand_monitoring"
   | "market_research";
 export type ViewKey = "overview" | "search" | "campaigns" | "drafts" | "settings";
-export type SettingsSectionKey = "general" | "providers" | "search" | "appearance" | "rules" | "history" | "data" | "about";
+export type SettingsSectionKey = "providers" | "search" | "appearance" | "rules" | "history" | "data" | "about";
 export type ResultSort = "best_fit" | "newest" | "lowest_risk" | "most_active";
 export type ResultRiskFilter = "all" | Opportunity["riskLabel"];
 export type ResultStatusFilter = "all" | OpportunityStatus;
@@ -430,10 +430,7 @@ export interface AppSettings {
   maxSearchResults: number;
   searchDateRange: SearchDateRange;
   searchSort: SearchSort;
-  browserBehavior: "system" | "copy_only";
-  databaseLocation: string;
-  theme: "light" | "system";
-  requireManualFinalSubmit: boolean;
+  theme: "light" | "dark" | "system";
   enableAiScoring: boolean;
 }
 

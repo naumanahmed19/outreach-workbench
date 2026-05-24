@@ -1,4 +1,5 @@
 import type { Campaign, GlobalRule, OpportunityScoreContext, SearchResult } from "../types";
+import { promptCampaignPayload, promptScoreContextPayload, promptSearchResultPayload } from "../lib/promptPayloads";
 import { appendPromptSuffix, campaignTypeContextLine, enabledRulesJson, type PromptBuildOptions } from "./promptHelpers";
 
 export function scoreOpportunityPrompt(
@@ -41,20 +42,16 @@ Never suggest auto-posting or mass commenting.
 ${campaignTypeContextLine(campaign)}
 
 Search run intent:
-${JSON.stringify({
-  searchPrompt: context.searchPrompt || "Run this campaign using saved context.",
-  generatedQueries: context.generatedQueries || [],
-  enhancedPrompt: context.enhancedPrompt || "",
-}, null, 2)}
+${JSON.stringify(promptScoreContextPayload(context), null, 2)}
 
 Campaign:
-${JSON.stringify(campaign, null, 2)}
+${JSON.stringify(promptCampaignPayload(campaign), null, 2)}
 
 Enabled global rules:
 ${enabledRulesJson(globalRules)}
 
 Opportunity:
-${JSON.stringify(opportunity, null, 2)}`, options);
+${JSON.stringify(promptSearchResultPayload(opportunity), null, 2)}`, options);
 }
 
 export function summarizeOpportunityPrompt(
@@ -63,6 +60,7 @@ export function summarizeOpportunityPrompt(
   context: OpportunityScoreContext = { searchPrompt: "" },
   options: PromptBuildOptions = {},
 ) {
+  const campaignPayload = promptCampaignPayload(campaign);
   return appendPromptSuffix(`Write the visible Summary for this saved opportunity.
 
 Requirements:
@@ -74,19 +72,17 @@ Requirements:
 
 Campaign:
 ${JSON.stringify({
-  name: campaign.name,
-  type: campaign.type,
-  description: campaign.description,
-  targetAudience: campaign.targetAudience,
-  targetTopics: campaign.targetTopics,
+  name: campaignPayload.name,
+  type: campaignPayload.type,
+  description: campaignPayload.description,
+  targetAudience: campaignPayload.targetAudience,
+  targetTopics: campaignPayload.targetTopics,
+  positiveSignals: campaignPayload.positiveSignals,
 }, null, 2)}
 
 Search intent:
-${JSON.stringify({
-  searchPrompt: context.searchPrompt || "Run this campaign using saved context.",
-  generatedQueries: context.generatedQueries || [],
-}, null, 2)}
+${JSON.stringify(promptScoreContextPayload(context), null, 2)}
 
 Opportunity:
-${JSON.stringify(opportunity, null, 2)}`, options);
+${JSON.stringify(promptSearchResultPayload(opportunity, 1800), null, 2)}`, options);
 }

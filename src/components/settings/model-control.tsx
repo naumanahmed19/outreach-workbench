@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { Select as BaseSelect } from "@base-ui-components/react/select";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, RefreshCcw } from "lucide-react";
 import { defaultOpenAiModel, fallbackCodexModelOptions } from "../../data/appOptions";
 import { providerLabel } from "../../lib/providerLabels";
 import { cn } from "../../lib/utils";
 import type { ProviderKind } from "../../types";
+import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 
 export function ModelControl({
@@ -15,7 +16,10 @@ export function ModelControl({
   openCodeStatus,
   ollamaModels,
   ollamaStatus,
+  lmStudioModels,
+  lmStudioStatus,
   onChange,
+  onRefresh,
   compact = false,
   controlClassName,
 }: {
@@ -26,10 +30,45 @@ export function ModelControl({
   openCodeStatus?: string;
   ollamaModels: string[];
   ollamaStatus?: string;
+  lmStudioModels: string[];
+  lmStudioStatus?: string;
   onChange: (model: string) => void;
+  onRefresh?: () => void;
   compact?: boolean;
   controlClassName?: string;
 }) {
+  const localProviderStatus =
+    provider === "opencode" ? openCodeStatus : provider === "ollama" ? ollamaStatus : provider === "lmstudio" ? lmStudioStatus : undefined;
+  const canRefresh = provider === "opencode" || provider === "ollama" || provider === "lmstudio";
+  const isRefreshing = Boolean(localProviderStatus?.toLowerCase().startsWith("loading"));
+
+  function withLocalProviderControls(control: ReactNode) {
+    if (compact || !canRefresh) return control;
+
+    return (
+      <div className="grid w-full max-w-[470px] gap-1">
+        <div className="flex items-center gap-2">
+          {control}
+          {onRefresh ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={`Refresh ${providerLabel(provider)} models`}
+              title={`Refresh ${providerLabel(provider)} models`}
+              className="h-9 w-9 shrink-0"
+              disabled={isRefreshing}
+              onClick={onRefresh}
+            >
+              <RefreshCcw className={cn("h-4 w-4", isRefreshing && "animate-spin")} />
+            </Button>
+          ) : null}
+        </div>
+        {localProviderStatus ? <div className="text-xs text-muted-foreground">{localProviderStatus}</div> : null}
+      </div>
+    );
+  }
+
   if (provider === "codex") {
     const options = codexModels.length ? codexModels : fallbackCodexModelOptions;
     const value = options.includes(model) ? model : options[0];
@@ -54,7 +93,7 @@ export function ModelControl({
   if (provider === "opencode" && openCodeModels.length) {
     const options = openCodeModels.includes(model) ? openCodeModels : [model, ...openCodeModels].filter(Boolean);
     const value = options.includes(model) ? model : options[0];
-    return (
+    return withLocalProviderControls(
       <SettingsModelDropdown
         ariaLabel="OpenCode model"
         value={value}
@@ -68,14 +107,14 @@ export function ModelControl({
             : "h-9 w-full max-w-none justify-between border bg-background px-3 shadow-sm",
           controlClassName,
         )}
-      />
+      />,
     );
   }
 
   if (provider === "ollama" && ollamaModels.length) {
     const options = ollamaModels.includes(model) ? ollamaModels : [model, ...ollamaModels].filter(Boolean);
     const value = options.includes(model) ? model : options[0];
-    return (
+    return withLocalProviderControls(
       <SettingsModelDropdown
         ariaLabel="Ollama model"
         value={value}
@@ -89,12 +128,33 @@ export function ModelControl({
             : "h-9 w-full max-w-none justify-between border bg-background px-3 shadow-sm",
           controlClassName,
         )}
-      />
+      />,
     );
   }
 
-  return (
-    <div className={cn("grid gap-1", compact && "w-44")}>
+  if (provider === "lmstudio" && lmStudioModels.length) {
+    const options = lmStudioModels.includes(model) ? lmStudioModels : [model, ...lmStudioModels].filter(Boolean);
+    const value = options.includes(model) ? model : options[0];
+    return withLocalProviderControls(
+      <SettingsModelDropdown
+        ariaLabel="LM Studio model"
+        value={value}
+        options={options}
+        icon={null}
+        onChange={onChange}
+        className={cn(
+          "text-foreground",
+          compact
+            ? "h-7 w-44 max-w-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+            : "h-9 w-full max-w-none justify-between border bg-background px-3 shadow-sm",
+          controlClassName,
+        )}
+      />,
+    );
+  }
+
+  return withLocalProviderControls(
+    <div className={cn("grid gap-1", compact && "w-44", !compact && "min-w-0 flex-1")}>
       <Input
         aria-label="LLM model"
         value={model}
@@ -102,13 +162,7 @@ export function ModelControl({
         placeholder={provider === "ollama" ? "llama3.1, qwen3-coder:latest" : provider === "openai" ? defaultOpenAiModel : "local-model"}
         className={cn(compact && "h-7 w-44 border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0", controlClassName)}
       />
-      {provider === "opencode" && openCodeStatus && !compact ? (
-        <div className="text-xs text-muted-foreground">{openCodeStatus}</div>
-      ) : null}
-      {provider === "ollama" && ollamaStatus && !compact ? (
-        <div className="text-xs text-muted-foreground">{ollamaStatus}</div>
-      ) : null}
-    </div>
+    </div>,
   );
 }
 
