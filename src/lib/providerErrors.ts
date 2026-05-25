@@ -46,10 +46,10 @@ export function draftProviderErrorMessage(error: unknown, settings: AppSettings)
     return `${provider} timed out after ${seconds}s while generating the draft. Try again, raise Request timeout, or switch to a faster model.`;
   }
   if (/unable to start opencode cli/i.test(raw)) {
-    return "Could not start OpenCode CLI. Check that OpenCode is installed, logged in, and available on PATH or OPENCODE_EXECUTABLE.";
+    return `Could not start OpenCode CLI. ${raw}`;
   }
   if (/unable to start codex cli/i.test(raw)) {
-    return "Could not start Codex CLI. Check that Codex is installed, logged in, and available on PATH or CODEX_EXECUTABLE.";
+    return `Could not start Codex CLI. ${raw}`;
   }
   if (/No content returned|returned an empty/i.test(raw) || /empty reply/i.test(raw)) {
     return `${provider} returned an empty draft. Try regenerating, switching model, or shortening the prompt.`;
@@ -83,10 +83,10 @@ export function providerActionErrorMessage(error: unknown, settings: AppSettings
     return `${provider} timed out${seconds ? ` after ${seconds}s` : ""}. Try again, raise Request timeout, or switch to a faster model.`;
   }
   if (/unable to start opencode cli/i.test(raw)) {
-    return "Could not start OpenCode CLI. Check that OpenCode is installed, logged in, and available on PATH or OPENCODE_EXECUTABLE.";
+    return `Could not start OpenCode CLI. ${raw}`;
   }
   if (/unable to start codex cli/i.test(raw)) {
-    return "Could not start Codex CLI. Check that Codex is installed, logged in, and available on PATH or CODEX_EXECUTABLE.";
+    return `Could not start Codex CLI. ${raw}`;
   }
   if (/cli failed|exited with \d+/i.test(raw)) {
     return `${provider} exited before finishing ${actionLabel}. Check the selected model and provider login in Settings > Providers, then try again.`;

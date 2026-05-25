@@ -1,33 +1,249 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 const codexDefaultTimeoutMs = 180000;
 const codexMinimumTimeoutMs = 120000;
 const opencodeDefaultTimeoutMs = 180000;
 const opencodeMinimumTimeoutMs = 120000;
 
-function codexExecutable() {
-  if (process.env.CODEX_EXECUTABLE?.trim()) return process.env.CODEX_EXECUTABLE.trim();
-  if (process.env.USERPROFILE) {
-    const candidate = join(process.env.USERPROFILE, "AppData", "Local", "OpenAI", "Codex", "bin", "codex.exe");
-    if (existsSync(candidate)) return candidate;
+interface CliResolution {
+  executable: string;
+  envVar: string;
+  source: string;
+  pathEntries: string[];
+}
+
+function homeDir() {
+  return process.env.HOME || process.env.USERPROFILE || "";
+}
+
+function pathEntries() {
+  return (process.env.PATH || "").split(delimiter).filter(Boolean);
+}
+
+function executableNames(commandName: string) {
+  if (process.platform === "win32" && !/\.(?:exe|cmd|bat)$/i.test(commandName)) {
+    return [`${commandName}.exe`, `${commandName}.cmd`, `${commandName}.bat`, commandName];
   }
-  return "codex";
+  return [commandName];
+}
+
+function commandCandidates(dir: string, commandName: string) {
+  return executableNames(commandName).map((name) => join(dir, name));
+}
+
+function hasFile(path: string) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function firstExisting(paths: string[]) {
+  return paths.find(hasFile);
+}
+
+function sortedChildDirs(base: string) {
+  try {
+    return readdirSync(base, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join(base, entry.name))
+      .sort((left, right) => {
+        const leftModified = statSync(left).mtimeMs;
+        const rightModified = statSync(right).mtimeMs;
+        return rightModified - leftModified || right.localeCompare(left);
+      });
+  } catch {
+    return [];
+  }
+}
+
+function nvmBinDirs(home: string) {
+  if (!home) return [];
+  return sortedChildDirs(join(home, ".nvm", "versions", "node")).map((versionDir) => join(versionDir, "bin"));
+}
+
+function fnmBinDirs(home: string) {
+  if (!home) return [];
+  return sortedChildDirs(join(home, ".fnm", "node-versions")).map((versionDir) => join(versionDir, "installation", "bin"));
+}
+
+function commonToolDirs() {
+  const home = homeDir();
+  return uniquePaths([
+    home && join(home, ".opencode", "bin"),
+    home && join(home, ".bun", "bin"),
+    home && join(home, ".local", "bin"),
+    home && join(home, ".volta", "bin"),
+    home && join(home, ".asdf", "shims"),
+    ...nvmBinDirs(home),
+    ...fnmBinDirs(home),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin",
+    "/bin",
+    "/usr/sbin",
+    "/sbin",
+  ].filter(Boolean) as string[]);
+}
+
+function findOnPath(commandName: string) {
+  return firstExisting(pathEntries().flatMap((entry) => commandCandidates(entry, commandName)));
+}
+
+function findWithShell(commandName: string) {
+  if (process.platform === "win32") return undefined;
+  const shell = process.env.SHELL?.trim() || (existsSync("/bin/zsh") ? "/bin/zsh" : "/bin/sh");
+  const output = spawnSync(shell, ["-lc", `command -v ${commandName}`], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  if (output.status !== 0) return undefined;
+  return output.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && hasFile(line));
+}
+
+function findWithWhere(commandName: string) {
+  if (process.platform !== "win32") return undefined;
+  const output = spawnSync("where.exe", [commandName], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  if (output.status !== 0) return undefined;
+  return output.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && hasFile(line));
+}
+
+function knownInstallCandidates(commandName: string) {
+  const home = homeDir();
+  const candidates: string[] = [];
+
+  if (home) {
+    if (commandName === "codex") {
+      for (const dir of nvmBinDirs(home)) candidates.push(...commandCandidates(dir, commandName));
+      for (const dir of fnmBinDirs(home)) candidates.push(...commandCandidates(dir, commandName));
+      candidates.push(...commandCandidates(join(home, ".volta", "bin"), commandName));
+      candidates.push(...commandCandidates(join(home, ".asdf", "shims"), commandName));
+      candidates.push(...commandCandidates(join(home, ".bun", "bin"), commandName));
+      candidates.push(...commandCandidates(join(home, ".local", "bin"), commandName));
+    }
+
+    if (commandName === "opencode") {
+      candidates.push(...commandCandidates(join(home, ".opencode", "bin"), commandName));
+      candidates.push(...commandCandidates(join(home, ".bun", "bin"), commandName));
+      candidates.push(...commandCandidates(join(home, ".local", "bin"), commandName));
+      candidates.push(...commandCandidates(join(home, ".volta", "bin"), commandName));
+      candidates.push(...commandCandidates(join(home, ".asdf", "shims"), commandName));
+    }
+
+    if (process.platform === "win32") {
+      if (commandName === "codex" && process.env.LOCALAPPDATA) {
+        candidates.push(...commandCandidates(join(process.env.LOCALAPPDATA, "OpenAI", "Codex", "bin"), commandName));
+      }
+      candidates.push(...commandCandidates(join(home, "AppData", "Roaming", "npm"), commandName));
+    }
+  }
+
+  if (process.platform === "win32" && process.env.APPDATA) {
+    candidates.push(...commandCandidates(join(process.env.APPDATA, "npm"), commandName));
+  }
+
+  candidates.push(...commandCandidates("/opt/homebrew/bin", commandName));
+  candidates.push(...commandCandidates("/usr/local/bin", commandName));
+  return candidates;
+}
+
+function uniquePaths(paths: string[]) {
+  const seen = new Set<string>();
+  return paths.filter((path) => {
+    if (!path || seen.has(path)) return false;
+    seen.add(path);
+    return true;
+  });
+}
+
+function resolveCli(commandName: string, envVar: string): CliResolution {
+  const pathEntriesToPrepend = commonToolDirs();
+  const override = process.env[envVar]?.trim();
+  if (override) {
+    pathEntriesToPrepend.unshift(dirname(override));
+    return {
+      executable: override,
+      envVar,
+      source: envVar,
+      pathEntries: uniquePaths(pathEntriesToPrepend),
+    };
+  }
+
+  const pathMatch = findOnPath(commandName);
+  const whereMatch = pathMatch ? undefined : findWithWhere(commandName);
+  const shellMatch = pathMatch || whereMatch ? undefined : findWithShell(commandName);
+  const knownMatch = pathMatch || whereMatch || shellMatch ? undefined : firstExisting(knownInstallCandidates(commandName));
+  const resolved = pathMatch
+    ? { executable: pathMatch, source: "PATH" }
+    : whereMatch
+      ? { executable: whereMatch, source: "where.exe" }
+      : shellMatch
+        ? { executable: shellMatch, source: "login shell" }
+        : knownMatch
+          ? { executable: knownMatch, source: "known install paths" }
+          : undefined;
+
+  if (resolved) {
+    pathEntriesToPrepend.unshift(dirname(resolved.executable));
+    return {
+      executable: resolved.executable,
+      envVar,
+      source: resolved.source,
+      pathEntries: uniquePaths(pathEntriesToPrepend),
+    };
+  }
+
+  return {
+    executable: commandName,
+    envVar,
+    source: "unresolved command name",
+    pathEntries: uniquePaths(pathEntriesToPrepend),
+  };
+}
+
+function cliSpawnEnv(resolution: CliResolution) {
+  return {
+    ...process.env,
+    PATH: cliChildPath(resolution),
+  };
+}
+
+function cliChildPath(resolution: CliResolution) {
+  return uniquePaths([...resolution.pathEntries, ...pathEntries()]).join(delimiter);
+}
+
+function cliStartError(toolName: string, resolution: CliResolution, error: Error) {
+  return new Error(
+    `Unable to start ${toolName} CLI using \`${resolution.executable}\` resolved from ${resolution.source}. ` +
+      `Set ${resolution.envVar} to the full executable path if auto-discovery misses your install. ` +
+      `Inherited PATH was: ${process.env.PATH || "(PATH is unset)"}. ` +
+      `Child PATH was: ${cliChildPath(resolution) || "(PATH is unset)"}. ${error.message}`,
+  );
+}
+
+function codexExecutable() {
+  return resolveCli("codex", "CODEX_EXECUTABLE");
 }
 
 function opencodeExecutable() {
-  if (process.env.OPENCODE_EXECUTABLE?.trim()) return process.env.OPENCODE_EXECUTABLE.trim();
-  if (process.env.USERPROFILE) {
-    const candidate = join(process.env.USERPROFILE, ".bun", "bin", "opencode.exe");
-    if (existsSync(candidate)) return candidate;
-  }
-  return "opencode";
+  return resolveCli("opencode", "OPENCODE_EXECUTABLE");
 }
 
 function nodeExecutable() {
@@ -77,7 +293,9 @@ function parseOpenCodeModels(text: string) {
 
 function runOpenCodeModels() {
   return new Promise<string[]>((resolve, reject) => {
-    const child = spawn(opencodeExecutable(), ["models"], {
+    const resolution = opencodeExecutable();
+    const child = spawn(resolution.executable, ["models"], {
+      env: cliSpawnEnv(resolution),
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -91,7 +309,7 @@ function runOpenCodeModels() {
       stderr += chunk.toString();
     });
     child.on("error", (error) => {
-      reject(error);
+      reject(cliStartError("OpenCode", resolution, error));
     });
     child.on("close", (code) => {
       if (code !== 0) {
@@ -127,7 +345,9 @@ function runOpenCodePrompt({
     if (model?.trim()) args.push("--model", model.trim());
     args.push(prompt);
 
-    const child = spawn(opencodeExecutable(), args, {
+    const resolution = opencodeExecutable();
+    const child = spawn(resolution.executable, args, {
+      env: cliSpawnEnv(resolution),
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -147,7 +367,7 @@ function runOpenCodePrompt({
     });
     child.on("error", (error) => {
       clearTimeout(timeout);
-      reject(error);
+      reject(cliStartError("OpenCode", resolution, error));
     });
     child.on("close", (code) => {
       clearTimeout(timeout);
@@ -195,7 +415,9 @@ function runCodexPrompt({
     if (model?.trim()) args.push("--model", model.trim());
     args.push(prompt);
 
-    const child = spawn(codexExecutable(), args, {
+    const resolution = codexExecutable();
+    const child = spawn(resolution.executable, args, {
+      env: cliSpawnEnv(resolution),
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -217,7 +439,7 @@ function runCodexPrompt({
     child.on("error", (error) => {
       clearTimeout(timeout);
       void rm(outputPath, { force: true });
-      reject(error);
+      reject(cliStartError("Codex", resolution, error));
     });
     child.on("close", async (code) => {
       clearTimeout(timeout);

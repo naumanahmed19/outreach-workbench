@@ -3,11 +3,12 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::env;
 use std::fs;
 use std::io::Read;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -29,6 +30,368 @@ fn hide_command_window(command: &mut Command) {
     {
         let _ = command;
     }
+}
+
+#[derive(Clone)]
+struct CliResolution {
+    executable: String,
+    env_var: &'static str,
+    source: &'static str,
+    path_entries: Vec<PathBuf>,
+}
+
+fn home_dir() -> Option<PathBuf> {
+    env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
+fn path_entries() -> Vec<PathBuf> {
+    env::var_os("PATH")
+        .map(|path| env::split_paths(&path).collect())
+        .unwrap_or_default()
+}
+
+fn path_has_file(path: &Path) -> bool {
+    fs::metadata(path)
+        .map(|metadata| metadata.is_file())
+        .unwrap_or(false)
+}
+
+fn executable_names(command_name: &str) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        if Path::new(command_name).extension().is_some() {
+            vec![command_name.to_string()]
+        } else {
+            vec![
+                format!("{command_name}.exe"),
+                format!("{command_name}.cmd"),
+                format!("{command_name}.bat"),
+                command_name.to_string(),
+            ]
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        vec![command_name.to_string()]
+    }
+}
+
+fn command_candidate(dir: impl Into<PathBuf>, command_name: &str) -> Vec<PathBuf> {
+    let dir = dir.into();
+    executable_names(command_name)
+        .into_iter()
+        .map(|name| dir.join(name))
+        .collect()
+}
+
+fn first_existing_candidate(candidates: Vec<PathBuf>) -> Option<PathBuf> {
+    candidates.into_iter().find(|path| path_has_file(path))
+}
+
+fn find_on_path(command_name: &str) -> Option<PathBuf> {
+    path_entries()
+        .into_iter()
+        .flat_map(|dir| command_candidate(dir, command_name))
+        .find(|path| path_has_file(path))
+}
+
+#[cfg(windows)]
+fn find_with_where(command_name: &str) -> Option<PathBuf> {
+    let output = Command::new("where.exe")
+        .arg(command_name)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .find(|path| path_has_file(path))
+}
+
+#[cfg(not(windows))]
+fn find_with_shell(command_name: &str) -> Option<PathBuf> {
+    let shell = env::var("SHELL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| {
+            if Path::new("/bin/zsh").exists() {
+                "/bin/zsh".to_string()
+            } else {
+                "/bin/sh".to_string()
+            }
+        });
+    let output = Command::new(shell)
+        .arg("-lc")
+        .arg(format!("command -v {command_name}"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from)
+        .find(|path| path_has_file(path))
+}
+
+fn sorted_child_dirs(base: &Path) -> Vec<PathBuf> {
+    let mut entries = fs::read_dir(base)
+        .ok()
+        .into_iter()
+        .flat_map(|items| items.filter_map(Result::ok))
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect::<Vec<_>>();
+    entries.sort_by(|left, right| {
+        let left_modified = fs::metadata(left)
+            .and_then(|metadata| metadata.modified())
+            .ok();
+        let right_modified = fs::metadata(right)
+            .and_then(|metadata| metadata.modified())
+            .ok();
+        right_modified
+            .cmp(&left_modified)
+            .then_with(|| right.to_string_lossy().cmp(&left.to_string_lossy()))
+    });
+    entries
+}
+
+fn nvm_bin_dirs(home: &Path) -> Vec<PathBuf> {
+    sorted_child_dirs(&home.join(".nvm").join("versions").join("node"))
+        .into_iter()
+        .map(|version_dir| version_dir.join("bin"))
+        .collect()
+}
+
+fn fnm_bin_dirs(home: &Path) -> Vec<PathBuf> {
+    sorted_child_dirs(&home.join(".fnm").join("node-versions"))
+        .into_iter()
+        .map(|version_dir| version_dir.join("installation").join("bin"))
+        .collect()
+}
+
+fn common_tool_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = home_dir() {
+        dirs.push(home.join(".opencode").join("bin"));
+        dirs.push(home.join(".bun").join("bin"));
+        dirs.push(home.join(".local").join("bin"));
+        dirs.push(home.join(".volta").join("bin"));
+        dirs.push(home.join(".asdf").join("shims"));
+        dirs.extend(nvm_bin_dirs(&home));
+        dirs.extend(fnm_bin_dirs(&home));
+    }
+    dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    dirs.push(PathBuf::from("/usr/local/bin"));
+    dirs.push(PathBuf::from("/usr/bin"));
+    dirs.push(PathBuf::from("/bin"));
+    dirs.push(PathBuf::from("/usr/sbin"));
+    dirs.push(PathBuf::from("/sbin"));
+    dirs
+}
+
+fn candidate_tool_paths(command_name: &str) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(home) = home_dir() {
+        if command_name == "codex" {
+            for dir in nvm_bin_dirs(&home) {
+                candidates.extend(command_candidate(dir, command_name));
+            }
+            for dir in fnm_bin_dirs(&home) {
+                candidates.extend(command_candidate(dir, command_name));
+            }
+            candidates.extend(command_candidate(
+                home.join(".volta").join("bin"),
+                command_name,
+            ));
+            candidates.extend(command_candidate(
+                home.join(".asdf").join("shims"),
+                command_name,
+            ));
+            candidates.extend(command_candidate(
+                home.join(".bun").join("bin"),
+                command_name,
+            ));
+            candidates.extend(command_candidate(
+                home.join(".local").join("bin"),
+                command_name,
+            ));
+        }
+
+        if command_name == "opencode" {
+            candidates.extend(command_candidate(
+                home.join(".opencode").join("bin"),
+                command_name,
+            ));
+            candidates.extend(command_candidate(
+                home.join(".bun").join("bin"),
+                command_name,
+            ));
+            candidates.extend(command_candidate(
+                home.join(".local").join("bin"),
+                command_name,
+            ));
+            candidates.extend(command_candidate(
+                home.join(".volta").join("bin"),
+                command_name,
+            ));
+            candidates.extend(command_candidate(
+                home.join(".asdf").join("shims"),
+                command_name,
+            ));
+        }
+
+        #[cfg(windows)]
+        {
+            if command_name == "codex" {
+                if let Some(local_app_data) = env::var_os("LOCALAPPDATA") {
+                    candidates.extend(command_candidate(
+                        PathBuf::from(local_app_data)
+                            .join("OpenAI")
+                            .join("Codex")
+                            .join("bin"),
+                        command_name,
+                    ));
+                }
+            }
+
+            if command_name == "opencode" {
+                candidates.extend(command_candidate(
+                    home.join(".opencode").join("bin"),
+                    command_name,
+                ));
+                candidates.extend(command_candidate(
+                    home.join(".bun").join("bin"),
+                    command_name,
+                ));
+            }
+
+            if let Some(app_data) = env::var_os("APPDATA") {
+                candidates.extend(command_candidate(
+                    PathBuf::from(app_data).join("npm"),
+                    command_name,
+                ));
+            }
+            candidates.extend(command_candidate(
+                home.join("AppData").join("Roaming").join("npm"),
+                command_name,
+            ));
+        }
+    }
+
+    candidates.extend(command_candidate("/opt/homebrew/bin", command_name));
+    candidates.extend(command_candidate("/usr/local/bin", command_name));
+    candidates
+}
+
+fn dedupe_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut deduped = Vec::new();
+    for path in paths {
+        if !path.as_os_str().is_empty() && !deduped.iter().any(|item| item == &path) {
+            deduped.push(path);
+        }
+    }
+    deduped
+}
+
+fn resolve_cli(command_name: &'static str, env_var: &'static str) -> CliResolution {
+    let mut path_entries_to_prepend = common_tool_dirs();
+
+    if let Ok(path) = env::var(env_var) {
+        let trimmed = path.trim();
+        if !trimmed.is_empty() {
+            let executable = PathBuf::from(trimmed);
+            if let Some(parent) = executable.parent() {
+                path_entries_to_prepend.insert(0, parent.to_path_buf());
+            }
+            return CliResolution {
+                executable: trimmed.to_string(),
+                env_var,
+                source: env_var,
+                path_entries: dedupe_paths(path_entries_to_prepend),
+            };
+        }
+    }
+
+    let resolved = find_on_path(command_name)
+        .map(|path| (path, "PATH"))
+        .or_else(|| {
+            #[cfg(windows)]
+            {
+                find_with_where(command_name).map(|path| (path, "where.exe"))
+            }
+
+            #[cfg(not(windows))]
+            {
+                find_with_shell(command_name).map(|path| (path, "login shell"))
+            }
+        })
+        .or_else(|| {
+            first_existing_candidate(candidate_tool_paths(command_name))
+                .map(|path| (path, "known install paths"))
+        });
+
+    if let Some((path, source)) = resolved {
+        if let Some(parent) = path.parent() {
+            path_entries_to_prepend.insert(0, parent.to_path_buf());
+        }
+        return CliResolution {
+            executable: path.to_string_lossy().to_string(),
+            env_var,
+            source,
+            path_entries: dedupe_paths(path_entries_to_prepend),
+        };
+    }
+
+    CliResolution {
+        executable: command_name.to_string(),
+        env_var,
+        source: "unresolved command name",
+        path_entries: dedupe_paths(path_entries_to_prepend),
+    }
+}
+
+fn configure_cli_command(command: &mut Command, resolution: &CliResolution) {
+    hide_command_window(command);
+    if let Some(path) = cli_child_path(resolution) {
+        command.env("PATH", path);
+    }
+}
+
+fn cli_child_path(resolution: &CliResolution) -> Option<String> {
+    let mut entries = resolution.path_entries.clone();
+    entries.extend(path_entries());
+    env::join_paths(dedupe_paths(entries))
+        .ok()
+        .map(|path| path.to_string_lossy().to_string())
+}
+
+fn cli_start_error(tool_name: &str, resolution: &CliResolution, error: std::io::Error) -> String {
+    let inherited_path = env::var("PATH").unwrap_or_else(|_| "(PATH is unset)".to_string());
+    let child_path =
+        cli_child_path(resolution).unwrap_or_else(|| "(could not build PATH)".to_string());
+    format!(
+        "Unable to start {tool_name} CLI using `{}` resolved from {}. Set {} to the full executable path if auto-discovery misses your install. Inherited PATH was: {}. Child PATH was: {}. {}",
+        resolution.executable,
+        resolution.source,
+        resolution.env_var,
+        inherited_path,
+        child_path,
+        error
+    )
 }
 
 fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -650,49 +1013,6 @@ async fn http_binary_request(
     .map_err(|error| error.to_string())?
 }
 
-fn codex_executable() -> String {
-    if let Ok(path) = std::env::var("CODEX_EXECUTABLE") {
-        if !path.trim().is_empty() {
-            return path;
-        }
-    }
-
-    if let Ok(profile) = std::env::var("USERPROFILE") {
-        let candidate = PathBuf::from(profile)
-            .join("AppData")
-            .join("Local")
-            .join("OpenAI")
-            .join("Codex")
-            .join("bin")
-            .join("codex.exe");
-        if candidate.exists() {
-            return candidate.to_string_lossy().to_string();
-        }
-    }
-
-    "codex".to_string()
-}
-
-fn opencode_executable() -> String {
-    if let Ok(path) = std::env::var("OPENCODE_EXECUTABLE") {
-        if !path.trim().is_empty() {
-            return path;
-        }
-    }
-
-    if let Ok(profile) = std::env::var("USERPROFILE") {
-        let candidate = PathBuf::from(profile)
-            .join(".bun")
-            .join("bin")
-            .join("opencode.exe");
-        if candidate.exists() {
-            return candidate.to_string_lossy().to_string();
-        }
-    }
-
-    "opencode".to_string()
-}
-
 fn strip_ansi(text: &str) -> String {
     let mut output = String::new();
     let mut chars = text.chars().peekable();
@@ -765,20 +1085,16 @@ fn codex_search_schema() -> Value {
 
 #[tauri::command]
 fn list_codex_models() -> Result<Vec<String>, String> {
-    let mut command = Command::new(codex_executable());
-    hide_command_window(&mut command);
+    let resolution = resolve_cli("codex", "CODEX_EXECUTABLE");
+    let mut command = Command::new(&resolution.executable);
+    configure_cli_command(&mut command, &resolution);
     let output = command
         .arg("debug")
         .arg("models")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|error| {
-            format!(
-                "Unable to inspect Codex models. Install/login to Codex or set CODEX_EXECUTABLE. {}",
-                error
-            )
-        })?;
+        .map_err(|error| cli_start_error("Codex", &resolution, error))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -812,19 +1128,15 @@ fn list_codex_models() -> Result<Vec<String>, String> {
 #[tauri::command]
 async fn list_opencode_models() -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut command = Command::new(opencode_executable());
-        hide_command_window(&mut command);
+        let resolution = resolve_cli("opencode", "OPENCODE_EXECUTABLE");
+        let mut command = Command::new(&resolution.executable);
+        configure_cli_command(&mut command, &resolution);
         let output = command
             .arg("models")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .output()
-            .map_err(|error| {
-                format!(
-                    "Unable to inspect OpenCode models. Install/login to OpenCode or set OPENCODE_EXECUTABLE. {}",
-                    error
-                )
-            })?;
+            .map_err(|error| cli_start_error("OpenCode", &resolution, error))?;
 
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -878,8 +1190,9 @@ fn run_codex_command(
         .transpose()
         .map_err(|error| error.to_string())?;
 
-    let mut command = Command::new(codex_executable());
-    hide_command_window(&mut command);
+    let resolution = resolve_cli("codex", "CODEX_EXECUTABLE");
+    let mut command = Command::new(&resolution.executable);
+    configure_cli_command(&mut command, &resolution);
     if live_search {
         command.arg("--search");
     }
@@ -909,12 +1222,9 @@ fn run_codex_command(
 
     command.arg(prompt);
 
-    let mut child = command.spawn().map_err(|error| {
-        format!(
-            "Unable to start Codex CLI. Install/login to Codex or set CODEX_EXECUTABLE. {}",
-            error
-        )
-    })?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| cli_start_error("Codex", &resolution, error))?;
 
     let timeout = Duration::from_millis(timeout_ms.max(minimum_timeout_ms));
     let status = match child
@@ -976,8 +1286,9 @@ fn run_opencode_command(
         return Err("Prompt is empty".to_string());
     }
 
-    let mut command = Command::new(opencode_executable());
-    hide_command_window(&mut command);
+    let resolution = resolve_cli("opencode", "OPENCODE_EXECUTABLE");
+    let mut command = Command::new(&resolution.executable);
+    configure_cli_command(&mut command, &resolution);
     command
         .arg("run")
         .arg("--format")
@@ -995,12 +1306,9 @@ fn run_opencode_command(
 
     command.arg(prompt);
 
-    let mut child = command.spawn().map_err(|error| {
-        format!(
-            "Unable to start OpenCode CLI. Install/login to OpenCode or set OPENCODE_EXECUTABLE. {}",
-            error
-        )
-    })?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| cli_start_error("OpenCode", &resolution, error))?;
 
     let timeout = Duration::from_millis(timeout_ms.max(120_000));
     let status = match child
