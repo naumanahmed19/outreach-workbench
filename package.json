@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc && vite build",
+    "build:mac:universal": "scripts/build-mac-dmg.sh universal-apple-darwin",
+    "build:mac:arm64": "scripts/build-mac-dmg.sh aarch64-apple-darwin",
+    "build:mac:intel": "scripts/build-mac-dmg.sh x86_64-apple-darwin",
     "preview": "vite preview --host 127.0.0.1",
     "tauri": "tauri"
   },
