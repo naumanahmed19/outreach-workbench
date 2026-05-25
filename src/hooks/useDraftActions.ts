@@ -354,14 +354,36 @@ export function useDraftActions({ activeLLM }: { activeLLM: LLMProvider }) {
   }
 
   async function openThread(opportunity: Opportunity) {
+    const draft = state.drafts.find(
+      (item) => item.opportunityId === opportunity.id && item.draftText.trim(),
+    );
+    if (draft) {
+      await browserProvider.copyDraftToClipboard(draft.draftText);
+    }
     await browserProvider.openUrl(opportunity.url);
     const now = nowIso();
     commit((current) => ({
       ...current,
+      drafts: draft
+        ? current.drafts.map((item) =>
+            item.id === draft.id ? { ...item, status: "copied", updatedAt: now } : item,
+          )
+        : current.drafts,
       opportunities: current.opportunities.map((item) =>
         item.id === opportunity.id ? { ...item, status: "opened", updatedAt: now } : item,
       ),
+      linkUsage: draft ? addLinkUsageFromDraft(current, draft, now) : current.linkUsage,
     }));
+    if (draft) {
+      addHistory({
+        campaignId: draft.campaignId,
+        opportunityId: draft.opportunityId,
+        threadTitle: draft.threadTitle,
+        url: opportunity.url,
+        action: "copied",
+        wording: draft.draftText,
+      });
+    }
     addHistory({
       campaignId: opportunity.campaignId,
       opportunityId: opportunity.id,

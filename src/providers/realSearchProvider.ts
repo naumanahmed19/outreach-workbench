@@ -60,6 +60,11 @@ interface RedditResponse {
   data?: { children?: RedditChild[] };
 }
 
+interface RedditUrlCandidate {
+  primaryUrl: string;
+  fallbackUrl?: string;
+}
+
 function decodeHtml(value: string) {
   const textarea = document.createElement("textarea");
   textarea.innerHTML = value;
@@ -231,30 +236,47 @@ function sinceUnix(settings: AppSettings, campaign?: Campaign) {
   return rangeDays ? Math.floor(Date.now() / 1000) - rangeDays * 86400 : undefined;
 }
 
-function redditSearchUrlsForSettings(query: string, subreddits: string[], settings: AppSettings, campaign?: Campaign) {
+function redditSearchCandidatesForSettings(query: string, subreddits: string[], settings: AppSettings, campaign?: Campaign): RedditUrlCandidate[] {
   const encoded = encodeURIComponent(query);
   const redditTimeRange = redditSearchRange(settings, campaign);
   const redditSort = redditSearchSort(settings);
   const limit = Math.min(searchLimit(settings), subreddits.length ? 12 : 25);
   if (!subreddits.length) {
     return [
-      `https://www.reddit.com/search.json?q=${encoded}&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
-      `https://api.reddit.com/search?q=${encoded}&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
+      {
+        primaryUrl: `https://api.reddit.com/search?q=${encoded}&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
+        fallbackUrl: `https://www.reddit.com/search.json?q=${encoded}&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
+      },
     ];
   }
 
-  return subreddits.flatMap((subreddit) => [
-    `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/search.json?q=${encoded}&restrict_sr=1&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
-    `https://api.reddit.com/r/${encodeURIComponent(subreddit)}/search?q=${encoded}&restrict_sr=1&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
-  ]);
+  return subreddits.map((subreddit) => ({
+    primaryUrl: `https://api.reddit.com/r/${encodeURIComponent(subreddit)}/search?q=${encoded}&restrict_sr=1&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
+    fallbackUrl: `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/search.json?q=${encoded}&restrict_sr=1&sort=${redditSort}&t=${redditTimeRange}&limit=${limit}&raw_json=1`,
+  }));
 }
 
-function redditLatestUrlsForSettings(subreddits: string[], settings: AppSettings) {
+function redditLatestCandidatesForSettings(subreddits: string[], settings: AppSettings): RedditUrlCandidate[] {
   const limit = Math.min(searchLimit(settings), 25);
-  return subreddits.flatMap((subreddit) => [
-    `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/new.json?limit=${limit}&raw_json=1`,
-    `https://api.reddit.com/r/${encodeURIComponent(subreddit)}/new?limit=${limit}&raw_json=1`,
-  ]);
+  return subreddits.map((subreddit) => ({
+    primaryUrl: `https://api.reddit.com/r/${encodeURIComponent(subreddit)}/new?limit=${limit}&raw_json=1`,
+    fallbackUrl: `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/new.json?limit=${limit}&raw_json=1`,
+  }));
+}
+
+function uniqueRedditCandidates(candidates: RedditUrlCandidate[]) {
+  const seen = new Set<string>();
+  return candidates.filter((candidate) => {
+    const key = `${candidate.primaryUrl}|${candidate.fallbackUrl || ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function redditChildKey(child: RedditChild) {
+  const data = child.data;
+  return data?.permalink || [data?.subreddit_name_prefixed, data?.title].filter(Boolean).join(":");
 }
 
 async function safeSource<T>(label: string, source: () => Promise<T[]>): Promise<T[]> {
@@ -479,6 +501,8 @@ export class ApiSearchProvider implements SearchProvider {
       fetches: Array<{ url: string; count: number }>;
       cacheHits: Array<{ url: string; count: number }>;
       failures: Array<{ url: string; error: string }>;
+      skippedCandidates: number;
+      stopReason?: string;
     } = {
       apiQuery,
       queryVariants,
@@ -488,14 +512,22 @@ export class ApiSearchProvider implements SearchProvider {
       fetches: [],
       cacheHits: [],
       failures: [],
+      skippedCandidates: 0,
     };
     const fetchRedditChildren = async (url: string) => {
       redditDebug.attemptedUrls.push(url);
       const cached = ApiSearchProvider.redditResponseCache.get(url);
       if (cached && Date.now() - cached.createdAt < 30000) {
-        const children = await cached.promise;
-        redditDebug.cacheHits.push({ url, count: children.length });
-        return children;
+        try {
+          const children = await cached.promise;
+          redditDebug.cacheHits.push({ url, count: children.length });
+          return { children, failed: false, error: "" };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          ApiSearchProvider.redditResponseCache.delete(url);
+          redditDebug.failures.push({ url, error: message });
+          return { children: [], failed: true, error: message };
+        }
       }
 
       const promise = requestJson<RedditResponse>(url, redditRequestOptions(this.settings.requestTimeoutMs))
@@ -504,22 +536,47 @@ export class ApiSearchProvider implements SearchProvider {
       try {
         const children = await promise;
         redditDebug.fetches.push({ url, count: children.length });
-        return children;
+        return { children, failed: false, error: "" };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         ApiSearchProvider.redditResponseCache.delete(url);
         redditDebug.failures.push({ url, error: message });
         debugWarn(`Reddit fetch failed`, { url, error: message });
-        return [];
+        return { children: [], failed: true, error: message };
       }
     };
 
-    const fetchRedditUrls = async (urls: string[]) => {
-      const batches: RedditChild[][] = [];
-      for (const url of urls) {
-        batches.push(await fetchRedditChildren(url));
+    const fetchRedditCandidate = async (candidate: RedditUrlCandidate) => {
+      const primary = await fetchRedditChildren(candidate.primaryUrl);
+      if (!primary.failed || !candidate.fallbackUrl || /429|too many requests/i.test(primary.error)) {
+        return primary.children;
       }
-      return batches.flat();
+      const fallback = await fetchRedditChildren(candidate.fallbackUrl);
+      return fallback.children;
+    };
+
+    const fetchRedditCandidates = async (
+      candidates: RedditUrlCandidate[],
+      targetCount: number,
+      minimumCandidatesBeforeStop = 1,
+    ) => {
+      const results: RedditChild[] = [];
+      const seen = new Set<string>();
+      for (const [index, candidate] of candidates.entries()) {
+        const children = await fetchRedditCandidate(candidate);
+        for (const child of children) {
+          const key = redditChildKey(child);
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          results.push(child);
+        }
+        if (results.length >= targetCount && index + 1 >= minimumCandidatesBeforeStop) {
+          redditDebug.skippedCandidates += Math.max(0, candidates.length - index - 1);
+          redditDebug.stopReason = `Reached ${targetCount} unique Reddit results.`;
+          break;
+        }
+      }
+      return results;
     };
 
     debugLog("Reddit search request", {
@@ -529,37 +586,45 @@ export class ApiSearchProvider implements SearchProvider {
       subreddits,
       willUseBroadSearchIfRestrictedEmpty: allowBroadFallback,
     });
-    const latestUrls = this.settings.searchSort === "latest" || this.settings.searchDateRange === "day"
-      ? redditLatestUrlsForSettings(subreddits, this.settings)
+    const targetResultCount = searchLimit(this.settings);
+    const firstPassCandidateLimit = Math.min(Math.max(targetResultCount, 6), 12);
+    const fallbackCandidateLimit = Math.min(Math.max(Math.ceil(targetResultCount / 2), 4), 8);
+    const latestCandidates = this.settings.searchSort === "latest" || this.settings.searchDateRange === "day"
+      ? redditLatestCandidatesForSettings(subreddits, this.settings)
       : [];
-    const restrictedUrls = queryVariants
-      .flatMap((variant) => redditSearchUrlsForSettings(variant, subreddits, this.settings, campaign))
-      .slice(0, 10);
-    const broadUrls = allowBroadFallback
+    const restrictedCandidates = queryVariants
+      .flatMap((variant) => redditSearchCandidatesForSettings(variant, subreddits, this.settings, campaign))
+      .slice(0, firstPassCandidateLimit);
+    const broadCandidates = allowBroadFallback
       ? queryVariants
-        .flatMap((variant) => redditSearchUrlsForSettings(variant, [], this.settings, campaign))
+        .flatMap((variant) => redditSearchCandidatesForSettings(variant, [], this.settings, campaign))
         .slice(0, 4)
       : [];
-    const firstPassUrls = uniqueValues([
-      ...(restrictedUrls.length ? restrictedUrls : broadUrls),
-    ]).slice(0, 10);
+    const firstPassCandidates = uniqueRedditCandidates([
+      ...(restrictedCandidates.length ? restrictedCandidates : broadCandidates),
+    ]).slice(0, firstPassCandidateLimit);
+    const firstPassMinimumCandidates = Math.min(Math.max(subreddits.length, 1), firstPassCandidates.length);
 
-    const restrictedResults = await fetchRedditUrls(firstPassUrls);
+    const restrictedResults = await fetchRedditCandidates(
+      firstPassCandidates,
+      targetResultCount,
+      firstPassMinimumCandidates,
+    );
     debugLog("Reddit restricted/broad first pass", {
       query,
       apiQuery,
-      restrictedUrlCount: restrictedUrls.length,
-      latestUrlCount: latestUrls.length,
+      restrictedCandidateCount: restrictedCandidates.length,
+      latestCandidateCount: latestCandidates.length,
       resultCount: restrictedResults.length,
     });
-    const fallbackUrls = uniqueValues([
-      ...broadUrls,
-      ...latestUrls,
-    ]).slice(0, 8);
+    const fallbackCandidates = uniqueRedditCandidates([
+      ...broadCandidates,
+      ...latestCandidates,
+    ]).slice(0, fallbackCandidateLimit);
     const results = restrictedResults.length
       ? restrictedResults
-      : fallbackUrls.length
-        ? await fetchRedditUrls(fallbackUrls)
+      : fallbackCandidates.length
+        ? await fetchRedditCandidates(fallbackCandidates, targetResultCount)
         : [];
 
     const normalized = results

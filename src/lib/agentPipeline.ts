@@ -11,6 +11,7 @@ import type {
   PipelineProgressEvent,
   PipelineResult,
   SearchResult,
+  SearchSource,
   ThreadSnapshot,
 } from "../types";
 import type { LLMProvider, SearchProvider } from "../providers/interfaces";
@@ -101,6 +102,13 @@ const freshnessWindowLabels: Record<CampaignFreshnessWindow, string> = {
   year: "last year",
   all: "any time",
 };
+
+const apiOnlySearchSources = new Set<SearchSource>(["reddit", "hacker_news", "stackoverflow", "google_places"]);
+
+function canStopAfterSearchTarget(campaign: Campaign) {
+  return campaign.enabledSearchSources.length > 0 &&
+    campaign.enabledSearchSources.every((source) => apiOnlySearchSources.has(source));
+}
 
 function normalizedExclusionPatterns(campaign: Campaign) {
   return uniqueStrings(campaign.excludedThreadPatterns.map((pattern) => pattern.trim().toLowerCase()))
@@ -581,6 +589,8 @@ export async function runAgentPipeline({
     },
   });
   const rawBatches: SearchResult[][] = [];
+  const stopAtSearchTarget = canStopAfterSearchTarget(campaign);
+  const targetSearchResultCount = Math.max(state.settings.maxSearchResults || 18, 1);
   for (const [index, query] of searchQueries.entries()) {
     emitProgress(onProgress, {
       stage: "search_sources",
@@ -610,6 +620,24 @@ export async function runAgentPipeline({
       traceMeta: debugSnapshot,
     });
     rawBatches.push(results);
+    if (stopAtSearchTarget && index < searchQueries.length - 1) {
+      const uniqueCount = search.normalizeResults(rawBatches.flat()).length;
+      if (uniqueCount >= targetSearchResultCount) {
+        emitProgress(onProgress, {
+          stage: "search_sources",
+          label: "Search sources",
+          status: "complete",
+          detail: `Search target reached; skipped ${searchQueries.length - index - 1} remaining`,
+          traceTitle: "Search target reached",
+          traceOutput: {
+            uniqueResultCount: uniqueCount,
+            targetResultCount: targetSearchResultCount,
+            skippedRequests: searchQueries.slice(index + 1),
+          },
+        });
+        break;
+      }
+    }
   }
   const rawResults = rawBatches.flat();
   const finalFacebookDetail = formatFacebookCaptureDetail(facebookCaptureSummary(search.getDebugSnapshot?.()));

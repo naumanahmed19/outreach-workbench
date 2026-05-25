@@ -2,7 +2,7 @@ import { uniqueStrings } from "../../lib/utils";
 import type { SearchSource } from "../../types";
 import { customWebSourceStrategy } from "../customWeb/strategy";
 import { facebookGroupsSourceStrategy } from "../facebookGroups/strategy";
-import { discussionQueries, shortPromptQuery } from "../shared/queryText";
+import { compactQueryText, discussionQueries, shortPromptQuery } from "../shared/queryText";
 import { isCombinedAgentSearch, type CampaignSearchStrategy } from "../shared/types";
 import { hackerNewsSourceStrategy } from "../hackerNews/strategy";
 import { redditSourceStrategy } from "../reddit/strategy";
@@ -13,6 +13,20 @@ const apiOnlySources = new Set<SearchSource>(["reddit", "hacker_news", "stackove
 function customWebRequestQuery(prompt: string, sourcePrompt?: string) {
   const rawPrompt = (sourcePrompt?.trim() || prompt.trim()).replace(/\s+/g, " ");
   return rawPrompt || shortPromptQuery(sourcePrompt?.trim() || prompt);
+}
+
+function apiSourceRequestQueries(prompt: string, sourcePrompt: string | undefined, campaignName: string, visibleQueries: string[]) {
+  const explicitPromptQuery = shortPromptQuery(sourcePrompt?.trim() || "");
+  const promptQuery = shortPromptQuery(prompt);
+  const normalizedCampaignName = compactQueryText(campaignName).toLowerCase();
+  const promptIsCampaignName = compactQueryText(promptQuery).toLowerCase() === normalizedCampaignName;
+  const requests = uniqueStrings([
+    explicitPromptQuery,
+    ...visibleQueries,
+    promptIsCampaignName ? "" : promptQuery,
+  ].filter(Boolean)).slice(0, 4);
+
+  return requests.length ? requests : [campaignName];
 }
 
 export const discussionCampaignStrategy: CampaignSearchStrategy = {
@@ -48,7 +62,7 @@ export const discussionCampaignStrategy: CampaignSearchStrategy = {
     const searchRequests = useCombinedAgentSearch
       ? hasCustomWeb
         ? [customWebRequestQuery(prompt, sourcePrompt) || campaign.name]
-        : uniqueStrings([shortPromptQuery(prompt) || campaign.name, ...visibleQueries]).slice(0, 4)
+        : apiSourceRequestQueries(prompt, sourcePrompt, campaign.name, visibleQueries)
       : allQueries.slice(0, 4);
 
     return {
