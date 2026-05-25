@@ -19,6 +19,35 @@ bun run tauri dev
 
 Rust is required for Tauri commands and native SQLite persistence. The web UI falls back to `localStorage` so the MVP can run without Rust during frontend development.
 
+## Build a Mac DMG
+
+Install dependencies first:
+
+```bash
+bun install
+```
+
+Build an unsigned Universal macOS DMG for both Apple Silicon and Intel Macs:
+
+```bash
+bun run build:mac:universal
+```
+
+The DMG is written under:
+
+```text
+src-tauri/target/universal-apple-darwin/release/bundle/dmg/
+```
+
+If the Universal build is not available on the local Rust toolchain, build architecture-specific DMGs instead:
+
+```bash
+bun run build:mac:arm64
+bun run build:mac:intel
+```
+
+These scripts pass `--no-sign`, so the app is not Developer ID signed or notarized. Without an Apple Developer certificate, macOS users may need to right-click the app and choose Open, or allow it from Privacy & Security. Ad-hoc signing can satisfy local code-signing checks, but it does not replace Developer ID signing and notarization for frictionless distribution.
+
 ## Architecture
 
 - React + TypeScript + Vite frontend

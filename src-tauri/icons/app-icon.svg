@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="150" y1="102" x2="874" y2="922" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#182235" />
+      <stop offset="0.55" stop-color="#25405f" />
+      <stop offset="1" stop-color="#0f766e" />
+    </linearGradient>
+    <linearGradient id="card" x1="240" y1="276" x2="784" y2="748" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="1" stop-color="#dbeafe" />
+    </linearGradient>
+    <filter id="shadow" x="120" y="150" width="784" height="760" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="26" stdDeviation="34" flood-color="#07111f" flood-opacity="0.35" />
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="220" fill="url(#bg)" />
+  <g filter="url(#shadow)">
+    <rect x="216" y="246" width="592" height="532" rx="76" fill="url(#card)" />
+    <rect x="282" y="340" width="300" height="38" rx="19" fill="#17324d" />
+    <rect x="282" y="426" width="460" height="30" rx="15" fill="#5b708b" />
+    <rect x="282" y="494" width="360" height="30" rx="15" fill="#7c8ea4" />
+    <circle cx="710" cy="642" r="74" fill="#0f766e" />
+    <path d="M675 642h70M710 607v70" stroke="#ffffff" stroke-width="34" stroke-linecap="round" />
+  </g>
+</svg>
