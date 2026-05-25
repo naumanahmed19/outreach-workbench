@@ -99,10 +99,12 @@ export function useShellActions({
   }
 
   async function testLLMProvider() {
-    if (!selectedCampaign) return;
     setProviderTestStatus("Testing LLM provider...");
     try {
-      const response = await activeLLM.enhancePrompt("people asking for practical salary help", selectedCampaign);
+      const response = await activeLLM.rewriteDraft(
+        "Provider check: the configured LLM should respond with one short confirmation sentence.",
+        "Rewrite as one concise sentence confirming the provider is working.",
+      );
       setProviderTestStatus(`LLM OK: ${response.slice(0, 140)}`);
     } catch (error) {
       setProviderTestStatus(providerActionErrorMessage(error, state.settings, "testing the LLM"));
